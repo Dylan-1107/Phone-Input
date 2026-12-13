@@ -47,6 +47,7 @@ import app.phoneinput.protocol.MouseButton
 import app.phoneinput.ui.components.BarIconButton
 import app.phoneinput.ui.components.IconTile
 import app.phoneinput.ui.components.LevelMeter
+import app.phoneinput.ui.components.NavRow
 import app.phoneinput.ui.components.OutlineButton
 import app.phoneinput.ui.components.PmSwitch
 import app.phoneinput.ui.components.PmTile
@@ -149,6 +150,13 @@ fun OverviewScreen(stream: StreamUiState, settings: AppSettings, wide: Boolean, 
 
 @Composable
 private fun MicHero(stream: StreamUiState, settings: AppSettings, onOpen: (Dest) -> Unit, modifier: Modifier = Modifier) {
+    val floating by settings.floatingMic.state.collectAsState()
+    if (floating) {
+        PmTile(onClick = null, modifier = modifier.fillMaxWidth(), padding = PaddingValues(0.dp)) {
+            NavRow(stringResource(Res.string.float_title), subtitle = stringResource(Res.string.float_usage), onClick = { onOpen(Dest.Mic) })
+        }
+        return
+    }
     val micOn = stream.micOn
     val live = micOn && !stream.muted && stream.link == LinkState.Live
     val muted = micOn && stream.muted

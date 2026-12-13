@@ -37,6 +37,7 @@ import app.phoneinput.protocol.HostOs
  */
 class StreamService : Service() {
     private var engine: StreamEngine? = null
+    private var floatingMic: FloatingMicOverlay? = null
     private val main = Handler(Looper.getMainLooper())
 
     /** Keeps Wi-Fi out of power save while connected; power save adds tens of ms to every packet. */
@@ -62,6 +63,7 @@ class StreamService : Service() {
                 currentHost = host
                 startInForeground(host)
                 acquireWifiLock()
+                floatingMic?.close()
                 engine?.stop()
                 val settings = AppSettings.get(this)
                 settings.rememberHost(host)
@@ -70,7 +72,10 @@ class StreamService : Service() {
                     onFinished = { error -> main.post { shutdown(error) } },
                     onMutedTalk = { main.post { remindMuted(settings) } },
                     onScreenAsk = { main.post { notifyScreenAsk(host) } },
-                ).also { it.start() }
+                ).also {
+                    it.start()
+                    floatingMic = FloatingMicOverlay(this, settings, it)
+                }
                 screenWatch?.cancel()
                 screenWatch = MainScope().launch {
                     launch {
@@ -126,7 +131,7 @@ class StreamService : Service() {
             Buzzer.init(applicationContext)
             Buzzer.play(Feel.Nudge)
         }
-        if (StreamController.uiVisible) return
+        if (StreamController.uiVisible.value) return
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel(REMINDER_CHANNEL_ID, getString(R.string.native_muted_channel), NotificationManager.IMPORTANCE_HIGH).apply {
@@ -159,7 +164,7 @@ class StreamService : Service() {
 
     /** The computer asks to show the screen while the app isn't open: a notification leads to the question. */
     private fun notifyScreenAsk(host: Host) {
-        if (StreamController.uiVisible) return
+        if (StreamController.uiVisible.value) return
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel(SCREEN_CHANNEL_ID, getString(R.string.native_screen_ask_channel), NotificationManager.IMPORTANCE_HIGH).apply {
@@ -334,6 +339,8 @@ class StreamService : Service() {
     }
 
     private fun shutdown(error: String?) {
+        floatingMic?.close()
+        floatingMic = null
         basicSource?.close()
         basicSource = null
         phoneSound?.close()
@@ -353,6 +360,8 @@ class StreamService : Service() {
     }
 
     override fun onDestroy() {
+        floatingMic?.close()
+        floatingMic = null
         engine?.stop()
         engine = null
         screenWatch?.cancel()

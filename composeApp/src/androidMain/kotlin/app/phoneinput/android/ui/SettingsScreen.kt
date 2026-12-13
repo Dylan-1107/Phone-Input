@@ -1,5 +1,16 @@
 package app.phoneinput.android.ui
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.saveable.rememberSaveable
+import app.phoneinput.R
+import app.phoneinput.android.stream.StreamController
+
 import app.phoneinput.ui.components.rise
 import app.phoneinput.ui.theme.PmRadius
 import androidx.compose.foundation.border
@@ -61,6 +72,7 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 fun SettingsScreen(settings: AppSettings, onBack: () -> Unit, onGuide: () -> Unit) {
     val mic by settings.micSource.collectAsState()
+    val floating by settings.floatingMic.state.collectAsState()
     val ns by settings.noiseSuppression.collectAsState()
     val aec by settings.echoCancellation.state.collectAsState()
     val agc by settings.autoGain.state.collectAsState()
@@ -89,6 +101,8 @@ fun SettingsScreen(settings: AppSettings, onBack: () -> Unit, onGuide: () -> Uni
       Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
 
         Group(stringResource(Res.string.settings_audio), 0, PmColors.Accent) {
+            FloatingMicSetting(settings, floating)
+            RowDivider()
             NavRow(stringResource(Res.string.common_microphone), subtitle = mic.localizedLabel(), onClick = { micPickerOpen = true })
             RowDivider()
             SwitchRow(
@@ -117,7 +131,7 @@ fun SettingsScreen(settings: AppSettings, onBack: () -> Unit, onGuide: () -> Uni
             SwitchRow(stringResource(Res.string.settings_automatic_gain), agc, settings.autoGain::set, subtitle = stringResource(Res.string.settings_gain_summary))
         }
 
-        Group(stringResource(Res.string.settings_muting), 1, PmColors.Warn) {
+        if (!floating) Group(stringResource(Res.string.settings_muting), 1, PmColors.Warn) {
             MuteSettingsRows(settings)
         }
 
@@ -220,6 +234,77 @@ fun SettingsScreen(settings: AppSettings, onBack: () -> Unit, onGuide: () -> Uni
             micPickerOpen = false
         }, onDismiss = { micPickerOpen = false })
     }
+}
+
+@Composable
+private fun FloatingMicSetting(settings: AppSettings, enabled: Boolean) {
+    val context = LocalContext.current
+    val app = Uri.fromParts("package", context.packageName, null)
+    var guide by rememberSaveable { mutableStateOf(false) }
+    var background by rememberSaveable { mutableStateOf(false) }
+
+    fun enable() {
+        // 关闭常开麦，但保留原来普通模式的偏好。关闭悬浮窗也不自动开麦。
+        StreamController.setMicOn(false)
+        settings.floatingMic.set(true)
+        background = true
+    }
+
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (Settings.canDrawOverlays(context)) enable()
+        else Toast.makeText(context, R.string.float_permission, Toast.LENGTH_LONG).show()
+    }
+    SwitchRow(
+        stringResource(Res.string.float_title), enabled,
+        { if (it) guide = true else settings.floatingMic.set(false) },
+        subtitle = stringResource(Res.string.float_summary),
+    )
+    if (enabled) {
+        RowDivider()
+        NavRow(stringResource(Res.string.float_permissions), onClick = {
+            if (Settings.canDrawOverlays(context)) background = true else guide = true
+        })
+    }
+    if (guide) AlertDialog(
+        onDismissRequest = { guide = false },
+        containerColor = PmColors.Surface2,
+        title = { Text(stringResource(Res.string.float_title)) },
+        text = { Text(stringResource(Res.string.float_guide), Modifier.verticalScroll(rememberScrollState())) },
+        confirmButton = {
+            TextButton(onClick = {
+                guide = false
+                if (Settings.canDrawOverlays(context)) enable() else {
+                    try {
+                        permission.launch(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, app))
+                    } catch (_: ActivityNotFoundException) {
+                        permission.launch(Intent(Settings.ACTION_SETTINGS))
+                    }
+                }
+            }) { Text(stringResource(Res.string.float_enable)) }
+        },
+        dismissButton = { TextButton(onClick = { guide = false }) { Text(stringResource(Res.string.common_cancel)) } },
+    )
+    if (background) AlertDialog(
+        onDismissRequest = { background = false },
+        containerColor = PmColors.Surface2,
+        title = { Text(stringResource(Res.string.float_permissions)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(stringResource(Res.string.float_background))
+                TextButton(onClick = {
+                    try {
+                        context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                    } catch (_: ActivityNotFoundException) {
+                        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app))
+                    }
+                }) { Text(stringResource(Res.string.float_battery)) }
+                TextButton(onClick = { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app)) }) {
+                    Text(stringResource(Res.string.float_app_info))
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { background = false }) { Text(stringResource(Res.string.settings_done)) } },
+    )
 }
 
 @Composable

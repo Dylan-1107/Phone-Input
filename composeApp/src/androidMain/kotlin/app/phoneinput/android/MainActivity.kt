@@ -85,11 +85,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        StreamController.uiVisible = true
+        StreamController.uiVisible.value = true
     }
 
     override fun onStop() {
-        StreamController.uiVisible = false
+        StreamController.uiVisible.value = false
         super.onStop()
     }
 
@@ -314,7 +314,7 @@ private fun startSession(context: android.content.Context, settings: AppSettings
     StreamController.start(
         context,
         host,
-        micOn = if (restore) settings.micOn.value else true,
+        micOn = !settings.floatingMic.value && (!restore || settings.micOn.value),
         speaker = restore && settings.speakerOn.value,
     )
 }

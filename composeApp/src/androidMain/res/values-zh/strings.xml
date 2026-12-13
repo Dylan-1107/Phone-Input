@@ -7,6 +7,14 @@
     <string name="native_muted_title">麦克风已静音</string>
     <string name="native_muted_text">正在说话吗？电脑听不到你的声音。</string>
     <string name="native_unmute">取消静音</string>
+    <string name="float_permission">请在系统设置中允许 PhoneInput 显示在其他应用上层。</string>
+    <string name="float_standby">请在电脑上选择这台手机作为麦克风。</string>
+    <string name="float_allow_control">请在电脑端 PhoneInput 允许这台手机控制鼠标和键盘。</string>
+    <string name="float_in_call">通话中，麦克风暂不可用</string>
+    <string name="float_mic_blocked">系统已关闭麦克风访问</string>
+    <string name="float_recording">正在收音，松手即停</string>
+    <string name="float_hold">按住说话</string>
+    <string name="float_expand">轻点展开麦克风</string>
     <string name="native_screen_ask_channel">屏幕共享</string>
     <string name="native_screen_ask_channel_description">电脑请求查看手机屏幕时通知你</string>
     <string name="native_screen_ask_text">打开 PhoneInput 以允许或拒绝。</string>

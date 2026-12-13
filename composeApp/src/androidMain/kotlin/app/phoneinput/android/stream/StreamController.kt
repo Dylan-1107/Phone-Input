@@ -118,7 +118,7 @@ object StreamController {
     fun dismissMutedTalk() = _state.update { it.copy(mutedTalkDismissedAtMs = SystemClock.elapsedRealtime()) }
 
     /** The activity is on screen; while it isn't, reminders also go out as a notification. */
-    @Volatile var uiVisible = false
+    val uiVisible = MutableStateFlow(false)
 
     /** Set by the stream engine while it holds the microphone. */
     @Volatile var micCapturing = false

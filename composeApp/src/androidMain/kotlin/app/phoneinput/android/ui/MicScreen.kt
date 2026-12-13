@@ -80,6 +80,7 @@ fun MicScreen(
     settings: AppSettings,
 ) {
     val keepScreenOn by settings.keepScreenOn.state.collectAsState()
+    val floating by settings.floatingMic.state.collectAsState()
     val micSource by settings.micSource.collectAsState()
     val aec by settings.echoCancellation.state.collectAsState()
     val agc by settings.autoGain.state.collectAsState()
@@ -125,12 +126,18 @@ fun MicScreen(
     val header: @Composable () -> Unit = {
         ScreenHeader(stringResource(Res.string.common_cap_mic)) {
             StatusChip(statusText, statusColor)
-            Spacer(Modifier.width(10.dp))
-            PmSwitch(checked = micOn, onCheckedChange = { settings.setMic(it) })
+            if (!floating) {
+                Spacer(Modifier.width(10.dp))
+                PmSwitch(checked = micOn, onCheckedChange = { settings.setMic(it) })
+            }
         }
     }
     val hero: @Composable (Modifier) -> Unit = { m ->
         Column(m, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (floating) {
+                Banner(stringResource(Res.string.float_usage), PmColors.Accent)
+                return@Column
+            }
             MuteOrb(stream, settings, Modifier.rise(0))
             Text(
                 if (muted) "−∞" else Formats.dbfs(stream.levelDb).removeSuffix(" dBFS"),

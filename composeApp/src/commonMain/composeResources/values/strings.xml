@@ -463,6 +463,15 @@
     <string name="settings_asking_body">Click Allow on the computer when it asks.</string>
     <string name="settings_asking_host">Asking %1$s…</string>
     <string name="settings_audio">Audio</string>
+    <string name="float_title">Floating microphone</string>
+    <string name="float_summary">Hold the floating mic to record. PhoneInput holds Ctrl + Win on your computer for you.</string>
+    <string name="float_usage">Leave PhoneInput, tap the mic at the edge, then hold it to speak. Release to stop.</string>
+    <string name="float_guide">This turns off continuous recording. Allow PhoneInput to display over other apps. On the computer, allow mouse and keyboard control so the mic can send Ctrl + Win.</string>
+    <string name="float_enable">Enable</string>
+    <string name="float_permissions">Overlay and background access</string>
+    <string name="float_background">If the mic disappears, exclude PhoneInput from battery optimization and allow background activity.\n\nOn Xiaomi, enable background autostart and pop-up windows in the background. Set Battery saver to No restrictions.</string>
+    <string name="float_battery">Battery optimization</string>
+    <string name="float_app_info">App info</string>
     <string name="settings_audio_note">Noise suppression runs inside PhoneInput, so it works on every phone. Echo cancellation and automatic gain use your phone's own effects, which some phones ignore.</string>
     <string name="settings_auto_update_summary">Check when the app opens and download on Wi-Fi</string>
     <string name="settings_automatic_gain">Automatic gain</string>

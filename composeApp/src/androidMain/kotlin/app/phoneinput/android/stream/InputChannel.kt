@@ -34,6 +34,8 @@ object InputChannel {
     private val pending = ArrayList<Pending>()
     private var nextId = 1
     private var started = false
+    private var releaseSession: Int? = null
+    private val recovery = ReleaseRecovery()
 
     @Volatile private var link: Link? = null
     @Volatile private var sessionId = 0
@@ -51,14 +53,23 @@ object InputChannel {
 
     /** The engine has a live session on [link]. */
     fun attach(link: Link, sessionId: Int) {
-        this.link = link
-        this.sessionId = sessionId
+        if (this.link === link && this.sessionId == sessionId) return
+        lock.withLock {
+            if (this.sessionId != sessionId) {
+                releaseSession = null
+                recovery.remember(null)
+            }
+            this.sessionId = sessionId
+            this.link = link
+            // 短暂中断时电脑可能保留原会话，松手发生在断线期间也要补发。
+            if (releaseSession == sessionId) dictation(false)
+        }
         ensureThread()
     }
 
     fun detach() {
-        link = null
         lock.withLock {
+            link = null
             dx = 0f; dy = 0f; sx = 0f; sy = 0f
             pending.clear()
         }
@@ -103,6 +114,24 @@ object InputChannel {
 
     fun key(code: Int, down: Boolean) = event { InputEvent.Key(it, code, down) }
 
+    /** 两个修饰键一起入队，沿用普通键的事件编号、去重和重传。 */
+    internal fun dictation(down: Boolean): Boolean = lock.withLock {
+        if (link == null || (down && !allowed)) return false
+        releaseSession = if (down) sessionId else null
+        dictationKeys(down) { code, pressed -> enqueue { InputEvent.Key(it, code, pressed) } }
+        recovery.remember(if (!down && link is UdpLink) {
+            Packet.Input(sessionId, 0, 0, 0, 0, listOf(pending[pending.lastIndex - 1].event, pending.last().event))
+        } else null)
+        wake.signal()
+        true
+    }
+
+    internal fun onPong(target: Link, id: Int) {
+        if (target !is UdpLink) return
+        val release = lock.withLock { if (target === link) recovery.onPong(id) else null }
+        if (release != null) target.send(release)
+    }
+
     fun tap(code: Int, mods: Int = 0) = event { InputEvent.Tap(it, code, mods) }
 
     fun action(action: InputAction) = event { InputEvent.Action(it, action) }
@@ -125,11 +154,14 @@ object InputChannel {
             return
         }
         lock.withLock {
-            val id = nextId
-            nextId = (nextId + 1) and 0xFFFF
-            pending += Pending(make(id))
+            enqueue(make)
             wake.signal()
         }
+    }
+
+    private inline fun enqueue(make: (Int) -> InputEvent) {
+        pending += Pending(make(nextId))
+        nextId = (nextId + 1) and 0xFFFF
     }
 
     // --- Sender ------------------------------------------------------------------------------
