@@ -30,7 +30,21 @@ import kotlin.concurrent.thread
 import kotlin.math.roundToInt
 
 /** A phone asking to see this computer's screen; the user answers in the main window. */
-data class ShareRequest(val id: Int, val phoneName: String, val code: String, val wantsControl: Boolean)
+data class ShareRequest(val id: Int, val phoneName: String, val code: String, val wantsControl: Boolean, val canRemember: Boolean)
+
+/** 桌面查看与普通键鼠授权分开，不因允许查看而开放命令执行。 */
+data class ViewerGrant(val name: String, val control: Boolean, val display: Int) {
+    fun encode() = "${if (control) 1 else 0}\t$display\t$name"
+
+    companion object {
+        fun decode(value: String): ViewerGrant? {
+            val parts = value.split('\t', limit = 3)
+            if (parts.size != 3 || parts[0] !in listOf("0", "1")) return null
+            val display = parts[1].toIntOrNull()?.takeIf { it >= 0 } ?: return null
+            return ViewerGrant(parts[2], parts[0] == "1", display)
+        }
+    }
+}
 
 /** A phone that sees this computer's screen. */
 data class ShareSession(
@@ -48,8 +62,8 @@ data class DisplayChoice(val index: Int, val name: String, val width: Int, val h
 
 /**
  * This computer's screen on a phone ("PC screen on the phone"): listens on [ScreenWire.SCREEN_PORT]
- * (Wi-Fi, and USB through `adb reverse`), encrypts every connection ([SecureChannel]), asks the user
- * before showing anything, then streams a display as H.264 and applies the phone's taps, scrolls and
+ * (Wi-Fi, and USB through `adb reverse`), encrypts every connection ([SecureChannel]),
+ * verifies the viewer or requests approval, then streams H.264 and applies the phone's taps, scrolls and
  * typing when control is allowed.
  *
  * A phone in Basic mode connects to the same port to send *its* screen; [onSource] takes those.
@@ -61,12 +75,16 @@ class PcShareServer(
     private val tapKey: (code: Int, mods: Int) -> Unit,
     /** Turns the wheel by 1/120 notches (v > 0 up, h > 0 right); false if this computer can't, then whole notches are used. */
     private val scrollWheel: (h: Int, v: Int) -> Boolean = { _, _ -> false },
+    initialViewers: Map<String, ViewerGrant> = emptyMap(),
+    private val saveViewer: (String, ViewerGrant?) -> Unit = { _, _ -> },
     private val onSource: (SourceConnection) -> Unit = { it.close() },
 ) : AutoCloseable {
     private val _requests = MutableStateFlow<List<ShareRequest>>(emptyList())
     val requests: StateFlow<List<ShareRequest>> = _requests.asStateFlow()
     private val _sessions = MutableStateFlow<List<ShareSession>>(emptyList())
     val sessions: StateFlow<List<ShareSession>> = _sessions.asStateFlow()
+    private val _viewers = MutableStateFlow(initialViewers)
+    val viewers = _viewers.asStateFlow()
 
     private var server: ServerSocket? = null
     @Volatile private var closed = false
@@ -147,10 +165,39 @@ class PcShareServer(
     private fun viewer(socket: Socket, ch: SecureChannel, reader: ScreenFrameReader, hello: ControlMsg.ViewHello) {
         val id = ids.getAndIncrement()
         val name = hello.name.ifBlank { "A phone" }.take(60)
-        Log.i("$name (${socket.inetAddress.hostAddress}) asks to see this screen, code ${ch.code}")
+        val identity = ch.verifiedViewer(hello)
+        val remembered = identity?.let { viewers.value[it] }
+        val grant = remembered ?: run {
+            if (identity != null) send(ch.output, ServerMsg.ApprovalRequired)
+            val answer = ask(socket, ch, ShareRequest(id, name, ch.code, hello.control, identity != null))
+            if (answer == null || !answer.first) {
+                send(ch.output, ServerMsg.Error(if (answer == null) "The computer didn't answer." else "The computer didn't allow it."))
+                return
+            }
+            ViewerGrant(name, answer.second && hello.control, answer.third)
+        }
+        socket.soTimeout = 0
+        val streamer = Streamer(id, grant.name, socket, ch, reader, grant.control && hello.control, grant.display, identity)
+        synchronized(live) {
+            // 与撤销共用同一把锁，已读出的旧授权不得在撤销后重新生效。
+            if (closed || (identity != null && viewers.value[identity] !== remembered)) return
+            if (identity != null && remembered == null) remember(identity, grant)
+            live[id] = streamer
+        }
+        try {
+            streamer.run()
+        } finally {
+            synchronized(live) { live.remove(id) }
+            _sessions.update { list -> list.filterNot { it.id == id } }
+            Log.i("Stopped showing this screen on $name")
+        }
+    }
+
+    private fun ask(socket: Socket, ch: SecureChannel, request: ShareRequest): Triple<Boolean, Boolean, Int>? {
+        val id = request.id
         val wait = PendingAnswer()
         synchronized(pending) { pending[id] = wait }
-        _requests.update { it + ShareRequest(id, name, ch.code, hello.control) }
+        _requests.update { it + request }
         // Wait for the user (up to 2 minutes), noticing if the phone gives up.
         socket.soTimeout = 250
         val until = System.currentTimeMillis() + 120_000
@@ -163,7 +210,7 @@ class PcShareServer(
                 }
                 if (answer == null) {
                     try {
-                        if (ch.input.read() < 0) return // the phone left
+                        if (ch.input.read() < 0) return null
                     } catch (_: SocketTimeoutException) {
                     }
                 }
@@ -172,22 +219,19 @@ class PcShareServer(
             synchronized(pending) { pending.remove(id) }
             _requests.update { list -> list.filterNot { it.id == id } }
         }
-        val (allow, control, display) = answer ?: Triple(false, false, 0)
-        val out = ch.output
-        if (!allow) {
-            send(out, ServerMsg.Error(if (answer == null) "The computer didn't answer." else "The computer didn't allow it."))
-            return
-        }
-        socket.soTimeout = 0
-        Log.i("Showing this screen on $name (control: $control)")
-        val streamer = Streamer(id, name, socket, ch, reader, control && hello.control, display)
-        synchronized(live) { live[id] = streamer }
-        try {
-            streamer.run()
-        } finally {
-            synchronized(live) { live.remove(id) }
-            _sessions.update { list -> list.filterNot { it.id == id } }
-            Log.i("Stopped showing this screen on $name")
+        return answer
+    }
+
+    private fun remember(identity: String, grant: ViewerGrant) {
+        saveViewer(identity, grant)
+        _viewers.value = viewers.value + (identity to grant)
+    }
+
+    fun forgetViewer(identity: String) {
+        synchronized(live) {
+            saveViewer(identity, null)
+            _viewers.value = viewers.value - identity
+            live.values.filter { it.identity == identity }.forEach { it.stop() }
         }
     }
 
@@ -202,7 +246,17 @@ class PcShareServer(
 
     fun stop(id: Int) = synchronized(live) { live[id] }?.stop()
 
-    fun setControl(id: Int, on: Boolean) = synchronized(live) { live[id] }?.changeControl(on)
+    fun setControl(id: Int, on: Boolean) {
+        val streamer = synchronized(live) {
+            val current = live[id] ?: return
+            current.identity?.let { identity ->
+                val grant = viewers.value[identity] ?: return
+                remember(identity, grant.copy(control = on))
+            }
+            current
+        }
+        streamer.changeControl(on)
+    }
 
     fun setPaused(id: Int, paused: Boolean) = synchronized(live) { live[id] }?.changePaused(paused)
 
@@ -233,6 +287,7 @@ class PcShareServer(
         val reader: ScreenFrameReader,
         @Volatile var control: Boolean,
         @Volatile var display: Int,
+        val identity: String?,
     ) {
         @Volatile var running = true
         @Volatile var paused = false

@@ -95,7 +95,7 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 fun PcViewerScreen(host: Host, deviceName: String, stream: StreamUiState, onSpeaker: (Boolean) -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current.applicationContext
-    val client = remember(host) { PcScreenClient(host, deviceName, context) }
+    val client = remember(host, stream.viewerTrust) { PcScreenClient(host, deviceName, context, stream.viewerTrust) }
     DisposableEffect(client) {
         client.start()
         onDispose { client.close() }

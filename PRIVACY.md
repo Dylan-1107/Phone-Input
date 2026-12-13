@@ -13,7 +13,8 @@ PhoneInput is a free, open-source app (GPL-3.0) that lets you use your Android p
 
 ## Mouse and keyboard
 
-- A phone can control the computer's mouse and keyboard only after you click **Allow** on that computer. The computer remembers phones you allow. You can stop a phone any time from the computer's window or tray menu; the computer then forgets it, and the phone has to ask again.
+- Allowing input control also lets the phone run quick actions, including programs and commands, on the computer. Use only your own phone on a trusted network. The computer remembers this choice until you stop control in the window or tray.
+- Edited quick actions, including any text or commands, are saved on the phone. When tapped, the action is signed and sent over the normal input connection. The computer returns a result, not the command output. Wi-Fi input is not encrypted. Avoid putting sensitive information in these actions.
 - While you use the Mouse or Keyboard screens, the phone sends your touches, pointer movements, button and key presses, and the text you type **directly to the computer you connected to**, over the same connection as the audio. Nothing is sent to the developer or to any server.
 - The computer applies them as they arrive (Windows: SendInput; Linux: uinput). Typed text and key presses are not recorded or saved on the phone or the computer, and they are not written to the log file.
 - The air mouse reads the phone's gyroscope only while the air mouse is in use, to move the pointer. The readings are turned into pointer movement on the phone and are not saved.
@@ -26,7 +27,7 @@ Screen sharing is off until you start it, and you can stop it at any time from e
 - **Phone screen on the computer.** The phone asks you before its screen is shown, unless you chose "Don't ask again" for that computer. To be asked again, open *Screen* in the phone app while connected to that computer and tap *Ask again*. While it is shown, the computer sees everything on the phone's screen, including notifications. PhoneInput shows a notification on the phone while it is sharing.
   - With **USB or Wireless debugging**, the computer starts PhoneInput's screen helper on the phone through Android's debugging connection.
   - In **Basic mode**, Android's own screen recording prompt appears each time.
-- **Computer screen on the phone.** You must click **Allow** on the computer each time. The phone can use the mouse and keyboard only if you turn that on. A bar stays on the computer's screen while it is being shared.
+- **Computer screen on the phone.** Compare the codes before clicking **Allow** the first time. The computer remembers the verified phone and whether you allowed control. **Stop** ends the current share. **Revoke trust** under **Trusted screen viewers** ends sharing and requires a new approval. Phones without a signing identity need approval each time. Screen access is separate from quick actions. A bar stays on the screen during sharing.
 - The picture goes **directly between your phone and your computer**. It is not sent to the developer or to any server, and PhoneInput does not record or save it. The screenshot button in the phone window makes the phone take an ordinary screenshot, which Android saves on the phone.
 - **Clicks, touches and typed text** sent through a shared screen are applied as they arrive. They are not saved and not written to the log file.
 - **Clipboard.** If you press Ctrl+V in the phone window, PhoneInput reads the text on the computer's clipboard and types it on the phone. It does not read the computer's clipboard at any other time, and it never reads the phone's clipboard.
@@ -50,7 +51,8 @@ The "Scan QR" button uses the Google Play services code scanner. Google Play ser
 ## Data kept on your devices
 
 - **Phone:** your settings and the list of computers you have connected to (the name and local network address of each). PhoneInput also creates a random install ID, not linked to your device or to you, so a computer can recognise a phone you allowed to use its mouse and keyboard. It also keeps the names of computers you chose not to be asked about again when they show the phone's screen. This stays on the phone, apart from the install ID and the phone's name, which are sent to computers you connect to. If Android's own backup is turned on for your Google account, Android may include these settings in your device backup. You can remove saved computers in the app, or clear everything by uninstalling it.
-- **Computer:** the app's settings, the phones you allowed to use the mouse and keyboard (their install ID and name, until you stop or refuse them), and a local log file used for troubleshooting. These never leave your computer unless you choose to share them, for example when reporting a bug.
+- **Phone identity:** the phone uses a signing key in Android Keystore. It sends the public key and signatures for quick actions and desktop viewing. The private key stays on the phone.
+- **Computer:** the app's settings, approved input devices, trusted viewers (public key fingerprint, phone name, display and control permission), and a local troubleshooting log. You can revoke viewer trust even when the phone is offline.
 
 ## Network connections
 

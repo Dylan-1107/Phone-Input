@@ -118,6 +118,7 @@ class StreamEngine(
     @Volatile private var activeOnHost = true
 
     private val sessionId = Random.nextInt()
+    @Volatile private var controllerId = settings.clientId
     private val suppressor = SpectralNoiseSuppressor(PhoneInputProtocol.FRAME_SAMPLES)
     private var captureThread: Thread? = null
     private val hold = MicHold(InputChannel::dictation)
@@ -324,15 +325,15 @@ class StreamEngine(
                 if (acked && now - lastPongMs > PhoneInputProtocol.SESSION_TIMEOUT_MS) acked = false
                 if (l != null && !acked && now - lastHello >= 500) {
                     if (now - lastHello > 2_000) Log.d(TAG, "Sending Hello via $l")
-                    l.send(Packet.Hello(sessionId, PhoneInputProtocol.SAMPLE_RATE, PhoneInputProtocol.CHANNELS, deviceName, codecs))
+                    l.send(Packet.Hello(sessionId, PhoneInputProtocol.SAMPLE_RATE, PhoneInputProtocol.CHANNELS, deviceName, codecs, viewerTrust = true))
                     lastHello = now
                 }
                 if (l != null && acked) {
                     InputChannel.attach(l, sessionId)
                 } else {
                     InputChannel.detach()
-                    if (floating && st.inputAccess != null) {
-                        releaseMic()
+                    if (st.inputAccess != null) {
+                        if (floating) releaseMic()
                         StreamController.update { it.copy(inputAccess = null, inputAskedAtMs = 0L) }
                     }
                 }
@@ -345,7 +346,7 @@ class StreamEngine(
                     if (InputChannel.askNow || (checkControl && now - lastInputAsk >= 1_000)) {
                         InputChannel.asked()
                         lastInputAsk = now
-                        l.send(Packet.InputRequest(sessionId, settings.clientId))
+                        l.send(Packet.InputRequest(sessionId, controllerId))
                         if (st.inputAskedAtMs == 0L) StreamController.update { it.copy(inputAskedAtMs = now) }
                     }
                 }
@@ -468,6 +469,8 @@ class StreamEngine(
         opening = true
         thread(name = "pm-link-open", isDaemon = true) {
             try {
+                // 开链线程准备签名身份，录音线程不等待密钥库。
+                controllerId = PhoneIdentity.id ?: settings.clientId
                 val l = when (host.transport) {
                     Transport.WiFi -> UdpLink(host.address, host.port)
                     Transport.Usb -> TcpLink(host.address, host.port)
@@ -503,6 +506,7 @@ class StreamEngine(
                     if (p.accepted) {
                         if (!acked) resetEncoder = true // the computer may have started a fresh decoder
                         codec = p.codec
+                        StreamController.update { it.copy(viewerTrust = p.viewerTrust) }
                         lastPongMs = SystemClock.elapsedRealtime()
                         acked = true
                         everAcked = true
@@ -533,7 +537,9 @@ class StreamEngine(
                         }
                     }
                 }
-                is Packet.InputState -> if (p.sessionId == sessionId) {
+                is Packet.QuickReply -> QuickChannel.receive(link, p)
+                is Packet.InputState -> if (p.sessionId == sessionId && acked && running) {
+                    QuickChannel.control(link, p)
                     if (p.access != InputAccess.Allowed && hold.current != null) releaseMic()
                     val st = StreamController.state.value
                     if (st.inputAccess != p.access || st.inputMessage != p.message) {

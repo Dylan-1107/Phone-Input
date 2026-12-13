@@ -3,6 +3,7 @@ package app.phoneinput.secure
 import java.io.IOException
 import java.net.ServerSocket
 import java.net.Socket
+import java.security.KeyPairGenerator
 import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -59,6 +60,16 @@ class SecureChannelTest {
         n = 0
         while (n < 4) n += a.input.read(pong, n, 4 - n)
         assertEquals("pong", pong.decodeToString())
+    }
+
+    @Test
+    fun viewerIdentityIsValidOnlyForItsOwnHandshake() {
+        val (phone, desktop) = pair()
+        val keys = KeyPairGenerator.getInstance("EC").apply { initialize(256) }.generateKeyPair()
+        val hello = phone.viewerHello("手机", true, keys)
+        assertEquals(QuickSignature.identity(keys.public.encoded), desktop.verifiedViewer(hello))
+        val (_, nextDesktop) = pair()
+        assertFailsWith<IOException> { nextDesktop.verifiedViewer(hello) }
     }
 
     @Test

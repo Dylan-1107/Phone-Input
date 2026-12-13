@@ -69,6 +69,7 @@ object InputChannel {
 
     fun detach() {
         lock.withLock {
+            if (link != null) QuickChannel.clear()
             link = null
             dx = 0f; dy = 0f; sx = 0f; sy = 0f
             pending.clear()

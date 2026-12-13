@@ -5,7 +5,9 @@ import app.phoneinput.protocol.InputAccess
 import android.content.Context
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
+import app.phoneinput.R
 import app.phoneinput.android.Host
+import app.phoneinput.android.afterDisconnect
 import app.phoneinput.audio.AudioLevels
 import app.phoneinput.protocol.Codec
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +36,10 @@ data class StreamUiState(
     val startedAtMs: Long = 0L,
     /** Why the last session ended, shown on the Connect screen. */
     val lastError: String? = null,
+    /** 启动或点重试发起的会话，失败时连接页只显示统一提示。 */
+    val automatic: Boolean = false,
+    val deviceNotFound: Boolean = false,
+    val viewerTrust: Boolean = false,
     /** The microphone is captured and sent (off: connected for speaker / mouse / keyboard only). */
     val micOn: Boolean = true,
     /** Mouse and keyboard: the computer's answer, null until asked. */
@@ -95,12 +101,20 @@ object StreamController {
 
     val isStreaming: Boolean get() = _state.value.link != LinkState.Idle
 
-    fun start(context: Context, host: Host, micOn: Boolean = true, speaker: Boolean = false) {
-        _state.value = StreamUiState(link = LinkState.Connecting, host = host, startedAtMs = System.currentTimeMillis(), micOn = micOn, speaker = speaker)
-        ContextCompat.startForegroundService(context, StreamService.startIntent(context, host))
+    fun start(context: Context, host: Host, micOn: Boolean = true, speaker: Boolean = false, automatic: Boolean = false) {
+        _state.value = StreamUiState(link = LinkState.Connecting, host = host, startedAtMs = System.currentTimeMillis(), micOn = micOn, speaker = speaker, automatic = automatic)
+        // 在权限检查与启动服务之间，系统仍可能收回前台启动资格。
+        try {
+            ContextCompat.startForegroundService(context, StreamService.startIntent(context, host))
+        } catch (_: SecurityException) {
+            finished(context.getString(R.string.mic_permission))
+        } catch (_: IllegalStateException) {
+            finished(context.getString(R.string.stream_stopped))
+        }
     }
 
     fun stop(context: Context) {
+        _state.update { if (it.automatic && it.link == LinkState.Connecting) it.copy(automatic = false) else it }
         context.startService(StreamService.stopIntent(context))
     }
 
@@ -137,14 +151,14 @@ object StreamController {
 
     fun clearScreenMessage() = _state.update { it.copy(screenMessage = null) }
 
-    fun clearError() = _state.update { it.copy(lastError = null) }
+    fun clearError() = _state.update { it.copy(lastError = null, deviceNotFound = false) }
 
     /** Shows a message on the Connect screen (e.g. a QR problem). */
-    fun reportError(message: String) = _state.update { it.copy(lastError = message) }
+    fun reportError(message: String) = _state.update { it.copy(lastError = message, deviceNotFound = false) }
 
     internal fun update(transform: (StreamUiState) -> StreamUiState) = _state.update(transform)
 
-    internal fun finished(error: String?) {
-        _state.value = StreamUiState(lastError = error)
+    internal fun finished(error: String?, deviceNotFound: Boolean = false) {
+        _state.update { it.afterDisconnect(error, deviceNotFound) }
     }
 }

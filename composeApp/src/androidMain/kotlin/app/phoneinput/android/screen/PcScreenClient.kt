@@ -8,6 +8,7 @@ import android.util.Log
 import android.view.Surface
 import app.phoneinput.android.Host
 import app.phoneinput.android.Transport
+import app.phoneinput.android.stream.PhoneIdentity
 import app.phoneinput.protocol.ControlMsg
 import app.phoneinput.protocol.ScreenFrameReader
 import app.phoneinput.protocol.ScreenWire
@@ -24,7 +25,9 @@ import java.net.Socket
 import kotlin.concurrent.thread
 
 /** The computer's screen on this phone: one connection to [ScreenWire.SCREEN_PORT]. */
-class PcScreenClient(private val host: Host, private val deviceName: String, private val context: Context) : AutoCloseable {
+class PcScreenClient(
+    private val host: Host, private val deviceName: String, private val context: Context, private val viewerTrust: Boolean,
+) : AutoCloseable {
     enum class Stage { Connecting, Waiting, Live, Ended }
 
     data class UiState(
@@ -92,8 +95,10 @@ class PcScreenClient(private val host: Host, private val deviceName: String, pri
         }
         val ch = SecureChannel.handshake(s.getInputStream(), s.getOutputStream(), initiator = true)
         out = ch.output
-        _state.update { it.copy(stage = Stage.Waiting, code = ch.code) }
-        send(ControlMsg.ViewHello(ScreenWire.VERSION, deviceName, control = true))
+        // 老电脑不会发送核码通知，沿用原来的双端手动确认流程。
+        val hello = ch.viewerHello(deviceName, control = true, keys = if (viewerTrust) PhoneIdentity.keys else null)
+        if (hello.publicKey.isEmpty()) _state.update { it.copy(stage = Stage.Waiting, code = ch.code) }
+        send(hello)
 
         val reader = ScreenFrameReader()
         val buf = ByteArray(256 * 1024)
@@ -102,7 +107,8 @@ class PcScreenClient(private val host: Host, private val deviceName: String, pri
             if (n < 0) break
             for ((type, payload) in reader.feed(buf, 0, n)) {
                 when (val m = ServerMsg.decode(type, payload)) {
-                    is ServerMsg.Hello -> _state.update { it.copy(stage = Stage.Live, computer = m.model) }
+                    ServerMsg.ApprovalRequired -> _state.update { it.copy(stage = Stage.Waiting, code = ch.code) }
+                    is ServerMsg.Hello -> _state.update { it.copy(stage = Stage.Live, computer = m.model, code = "") }
                     is ServerMsg.State -> _state.update { it.copy(control = m.control, paused = m.paused) }
                     is ServerMsg.Displays -> _state.update { it.copy(displays = m.displays, display = m.current) }
                     is ServerMsg.VideoSize -> {

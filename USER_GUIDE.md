@@ -31,6 +31,12 @@ Pick one way to connect:
 
 Once connected, the phone shows **Overview**, your control hub: switches for the microphone and speaker, buttons for the mouse and keyboard, quick shortcuts, and **Disconnect**.
 
+When you open the app again, it tries the last computer that answered. If you see **Device not found**, retry or select a different computer.
+
+Hold any of the six **Quick actions** to edit its name, icon and action. You can open a program by full path, run a command, send a shortcut, type text or open an HTTP or HTTPS link. The computer must allow input control. A check mark means the computer reported success. If a reply times out, check the computer before repeating an action.
+
+To see the computer screen on your phone, check the codes and click **Allow** once on the computer. It remembers the verified phone and whether you allowed control. **Stop** ends sharing. Use **Trusted screen viewers** → **Revoke trust** to require approval again, even when the phone is offline.
+
 ## 3. Microphone
 
 - Turn the mic on or off on **Overview**. On the **Mic** screen, the big button mutes and unmutes.

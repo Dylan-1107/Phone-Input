@@ -53,6 +53,7 @@ class UdpLink(address: String, port: Int) : Link {
     override fun receive(): Packet? {
         val dp = DatagramPacket(buf, buf.size)
         socket.receive(dp)
+        if (dp.socketAddress != target) return null
         return PacketCodec.decode(buf, dp.length)
     }
 

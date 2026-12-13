@@ -8,11 +8,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.PixelFormat
-import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
+import android.hardware.input.InputManager
 import android.media.AudioManager
 import android.os.Build
 import android.os.PowerManager
@@ -25,15 +24,13 @@ import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.WindowManager.LayoutParams
-import android.widget.ImageView
+import android.view.animation.PathInterpolator
 import android.widget.Toast
-import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
 import app.phoneinput.R
 import app.phoneinput.android.AppSettings
 import app.phoneinput.android.stream.FloatingMicGesture.Stage
-import app.phoneinput.ui.theme.PmColors
-import kotlin.math.abs
+import app.phoneinput.ui.FloatingMicArt
 import kotlin.math.roundToInt
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
@@ -62,7 +59,7 @@ internal class FloatingMicOverlay(
         } else context
     }
     private val windows by lazy { windowContext.getSystemService(WindowManager::class.java) }
-    private var button: ImageView? = null
+    private var button: FloatingMicView? = null
     private var availability = MicAvailability.Hidden
     private val gesture = FloatingMicGesture(engine::pressMic, engine::releaseMic)
     private val screen = object : BroadcastReceiver() {
@@ -163,9 +160,16 @@ internal class FloatingMicOverlay(
     }
     private var animation: ValueAnimator? = null
     private lateinit var params: LayoutParams
-    private var maxX = 0
-    private var maxY = 0
-    private val slop by lazy { ViewConfiguration.get(windowContext).scaledTouchSlop }
+    private lateinit var frame: FloatingMicFrame
+    private val easing = PathInterpolator(0.4f, 0f, 0.2f, 1f)
+    // 圆外透传还受系统悬浮窗不透明度上限约束，单独调 View.alpha 无效。
+    private val openAlpha by lazy {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            windowContext.getSystemService(InputManager::class.java).maximumObscuringOpacityForTouch
+        } else 1f
+    }
+    private val dockAlpha get() = minOf(openAlpha, if (availability == MicAvailability.Ready) 0.4f else 0.75f)
+    private var slop = 0
     private var downX = 0f
     private var downY = 0f
     private var startX = 0
@@ -175,24 +179,24 @@ internal class FloatingMicOverlay(
 
     @Suppress("DEPRECATION")
     private fun measure() {
-        val size = dp(48)
-        params.width = size
-        params.height = size
+        val width: Int
+        val height: Int
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val metrics = windows.currentWindowMetrics
             val inset = metrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-            maxX = metrics.bounds.width() - inset.left - inset.right - size
-            maxY = metrics.bounds.height() - inset.top - inset.bottom - size
+            width = metrics.bounds.width() - inset.left - inset.right
+            height = metrics.bounds.height() - inset.top - inset.bottom
         } else {
             val metrics = DisplayMetrics()
             windows.defaultDisplay.getMetrics(metrics)
-            maxX = metrics.widthPixels - size
-            maxY = metrics.heightPixels - size
+            width = metrics.widthPixels
+            height = metrics.heightPixels
         }
-        maxX = maxX.coerceAtLeast(0)
-        maxY = maxY.coerceAtLeast(0)
-        params.x = if (settings.floatingRight.value) maxX else 0
-        params.y = (settings.floatingHeight.value * maxY).roundToInt()
+        slop = ViewConfiguration.get(windowContext).scaledTouchSlop
+        frame = FloatingMicFrame(width, height, dp(28), dp(FloatingMicArt.GLOW_RADIUS))
+        frame.centerX = frame.targetX(settings.floatingRight.value, expanded = false)
+        frame.y = (settings.floatingHeight.value * frame.maxY).roundToInt()
+        params.alpha = dockAlpha
     }
 
     @SuppressLint("ClickableViewAccessibility", "RtlHardcoded")
@@ -203,7 +207,7 @@ internal class FloatingMicOverlay(
             PixelFormat.TRANSLUCENT,
         ).apply { gravity = Gravity.TOP or Gravity.LEFT }
         measure()
-        val view = object : ImageView(windowContext) {
+        val view = object : FloatingMicView(windowContext) {
             override fun onConfigurationChanged(newConfig: Configuration) {
                 super.onConfigurationChanged(newConfig)
                 if (button !== this) return
@@ -213,9 +217,6 @@ internal class FloatingMicOverlay(
                 paint()
             }
         }.apply {
-            setImageResource(R.drawable.ic_stat_mic)
-            scaleType = ImageView.ScaleType.CENTER
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL }
             setOnClickListener {
                 if (gesture.stage != Stage.Tapping && gesture.stage != Stage.Docked) return@setOnClickListener
                 if (gesture.stage == Stage.Docked) {
@@ -225,13 +226,14 @@ internal class FloatingMicOverlay(
                 }
                 gesture.up()
                 engine.expandMic(true)
-                slide(dp(18))
+                slide(expanded = true)
                 paint()
                 postDelayed(timeout, FloatingMicGesture.IDLE_MS)
             }
             setOnTouchListener { _, event -> touch(event) }
         }
         try {
+            place(view)
             windows.addView(view, params)
             button = view
             paint()
@@ -257,33 +259,34 @@ internal class FloatingMicOverlay(
                     }
                     MicAvailability.Ready -> Unit
                 }
-                animation?.cancel()
                 view.removeCallbacks(timeout)
+                // 快速二次按下时直接完成展开，收音过程中不再移动触点。
+                if (gesture.stage == Stage.Expanded && animation?.isRunning == true) animation?.end() else animation?.cancel()
                 downX = event.rawX
                 downY = event.rawY
-                startX = params.x
-                startY = params.y
+                startX = frame.centerX
+                startY = frame.y
                 gesture.down()
-                if (gesture.stage == Stage.Holding) slide(dp(26))
                 if (gesture.stage == Stage.Docked) dock()
             }
-            MotionEvent.ACTION_MOVE -> {
+            MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
+                if (gesture.stage == Stage.Docked) return true
                 val dx = event.rawX - downX
                 val dy = event.rawY - downY
-                if (abs(dx) > slop || abs(dy) > slop) gesture.drag()
-                if (gesture.stage == Stage.Dragging) {
-                    animation?.cancel()
-                    params.x = (startX + dx).roundToInt().coerceIn(0, maxX)
-                    params.y = (startY + dy).roundToInt().coerceIn(0, maxY)
-                    updateLayout()
-                    view.alpha = 1f
+                if (gesture.beginDrag(dx, dy, slop)) {
+                    params.alpha = openAlpha
+                    paint()
                 }
-            }
-            MotionEvent.ACTION_UP -> {
+                if (gesture.stage == Stage.Dragging) {
+                    frame.centerX = (startX + dx).roundToInt()
+                    frame.y = (startY + dy).roundToInt()
+                    updateLayout()
+                }
+                if (event.actionMasked == MotionEvent.ACTION_MOVE) return true
                 if (gesture.stage == Stage.Tapping) return view.performClick()
                 if (gesture.stage == Stage.Dragging) {
-                    settings.floatingRight.set(FloatingMicGesture.dockRight(params.x, maxX))
-                    settings.floatingHeight.set(FloatingMicGesture.fraction(params.y, maxY))
+                    settings.floatingRight.set(FloatingMicGesture.dockRight(frame.centerX, frame.screenWidth))
+                    settings.floatingHeight.set(FloatingMicGesture.fraction(frame.y, frame.maxY))
                 }
                 gesture.up()
                 dock()
@@ -298,26 +301,48 @@ internal class FloatingMicOverlay(
 
     private fun dock() {
         engine.expandMic(false)
-        params.y = (settings.floatingHeight.value * maxY).roundToInt()
-        slide(0)
+        frame.y = (settings.floatingHeight.value * frame.maxY).roundToInt()
         paint()
+        slide(expanded = false)
     }
 
-    private fun slide(inset: Int) {
+    private fun slide(expanded: Boolean) {
         animation?.cancel()
-        val x = (if (settings.floatingRight.value) maxX - inset else inset).coerceIn(0, maxX)
-        animation = ValueAnimator.ofInt(params.x, x).apply {
-            duration = 160
+        val fromX = frame.centerX
+        val toX = frame.targetX(settings.floatingRight.value, expanded)
+        val fromAlpha = params.alpha
+        val toAlpha = if (expanded) openAlpha else dockAlpha
+        if (!ValueAnimator.areAnimatorsEnabled() || (fromX == toX && fromAlpha == toAlpha)) {
+            frame.centerX = toX
+            params.alpha = toAlpha
+            updateLayout()
+            return
+        }
+        animation = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = if (expanded) 220L else 140L
+            interpolator = easing
             addUpdateListener {
-                params.x = it.animatedValue as Int
+                val t = it.animatedFraction
+                frame.centerX = (fromX + (toX - fromX) * t).roundToInt()
+                params.alpha = fromAlpha + (toAlpha - fromAlpha) * t
                 updateLayout()
             }
             start()
         }
     }
 
+    private fun place(view: FloatingMicView) {
+        params.x = frame.left
+        params.y = frame.top
+        params.width = frame.width
+        params.height = frame.height
+        view.position(frame)
+    }
+
     private fun updateLayout() {
-        button?.let { windows.updateViewLayout(it, params) }
+        val view = button ?: return
+        place(view)
+        windows.updateViewLayout(view, params)
     }
 
     private fun paint() {
@@ -325,18 +350,11 @@ internal class FloatingMicOverlay(
         val disabled = availability != MicAvailability.Ready
         val live = !disabled && engine.recording.value && gesture.stage == Stage.Holding
         val open = gesture.stage == Stage.Expanded || gesture.stage == Stage.Holding || gesture.stage == Stage.Dragging
-        val fill = when {
-            disabled -> PmColors.TextMuted
-            live -> PmColors.Accent
-            else -> PmColors.Surface2
+        view.setState(disabled, live)
+        if (frame.live != live) {
+            frame.live = live
+            updateLayout()
         }
-        val ink = if (disabled || live) PmColors.Bg else PmColors.Text
-        (view.background as GradientDrawable).apply {
-            setColor(fill.toArgb())
-            setStroke(dp(1), if (live) PmColors.AccentSoft.toArgb() else PmColors.TextFaint.toArgb())
-        }
-        view.imageTintList = ColorStateList.valueOf(ink.toArgb())
-        view.alpha = when { disabled -> 0.75f; open -> 1f; else -> 0.4f }
         view.isEnabled = availability != MicAvailability.Call && availability != MicAvailability.MicBlocked
         view.contentDescription = context.getString(when {
             availability == MicAvailability.Call -> R.string.float_in_call

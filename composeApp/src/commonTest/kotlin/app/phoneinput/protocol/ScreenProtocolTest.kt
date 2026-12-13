@@ -92,6 +92,7 @@ class ScreenProtocolTest {
             ServerMsg.Displays(listOf(ServerMsg.Display(1920, 1080, "Display 1"), ServerMsg.Display(2560, 1440, "Dell U27")), 1),
             ServerMsg.State(control = true, paused = false),
             ServerMsg.State(control = false, paused = true),
+            ServerMsg.ApprovalRequired,
         )
         for (m in server) {
             val f = m.encode()
@@ -103,6 +104,7 @@ class ScreenProtocolTest {
             ControlMsg.Tap(0x28, 3),
             ControlMsg.Click(10, 20, 1280, 720, 2),
             ControlMsg.ViewHello(1, "Pixel 8", control = true),
+            ControlMsg.ViewHello(1, "手机", true, "public", "proof"),
             ControlMsg.SourceHello(1, "Pixel 8", "Pixel 8 Pro"),
             ControlMsg.Touch(ScreenWire.TOUCH_HOVER, 5, 6, 100, 200),
         )

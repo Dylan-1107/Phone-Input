@@ -93,6 +93,7 @@ fun ConnectScreen(
     settings: AppSettings,
     permissionDenied: Boolean,
     onConnect: (Host) -> Unit,
+    onRetry: () -> Unit,
     onScanQr: () -> Unit,
     qrBusy: Boolean,
     onOpenLive: () -> Unit,
@@ -117,6 +118,9 @@ fun ConnectScreen(
             found.filter { f -> saved.none { it.key == f.key } }.map { HostItem(it, saved = false, online = true) }
     }
     val idle = stream.link == LinkState.Idle
+    val canRetry = remember(stream.deviceNotFound, saved) {
+        stream.deviceNotFound && settings.lastConnectedHost != null
+    }
 
     val panel: @Composable (Modifier) -> Unit = { m ->
         when (mode) {
@@ -164,8 +168,16 @@ fun ConnectScreen(
     val status: @Composable () -> Unit = {
         AppUpdateBanner()
         if (permissionDenied) Banner(stringResource(Res.string.connect_microphone_permission), PmColors.Warn)
+        if (canRetry) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Banner(stringResource(Res.string.connect_device_not_found), PmColors.Warn, Modifier.weight(1f))
+                TextButton(onClick = onRetry, enabled = idle && !qrBusy) {
+                    Text(stringResource(Res.string.phone_try_again), color = PmColors.Accent, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
         stream.lastError?.let { Banner(it, PmColors.Warn) }
-        if (!idle) {
+        if (!idle && stream.link != LinkState.Connecting) {
             AccentButton(stringResource(Res.string.connect_connected_open, stream.host?.name ?: stringResource(Res.string.connect_computer)), onClick = onOpenLive, modifier = Modifier.fillMaxWidth())
         }
     }
@@ -248,7 +260,6 @@ fun ConnectScreen(
             confirmLabel = stringResource(Res.string.common_step_connect_title),
             onConfirm = {
                 adding = false
-                settings.rememberHost(it)
                 onConnect(it)
             },
             onDismiss = { adding = false },

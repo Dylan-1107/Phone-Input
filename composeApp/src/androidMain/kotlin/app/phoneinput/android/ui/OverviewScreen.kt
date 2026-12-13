@@ -13,19 +13,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -35,14 +29,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.phoneinput.android.AppSettings
-import app.phoneinput.android.stream.InputChannel
 import app.phoneinput.android.stream.LinkState
 import app.phoneinput.android.stream.StreamController
 import app.phoneinput.android.stream.StreamUiState
 import app.phoneinput.protocol.InputAccess
-import app.phoneinput.protocol.InputAction
-import app.phoneinput.protocol.Keys
-import app.phoneinput.protocol.Mods
 import app.phoneinput.protocol.MouseButton
 import app.phoneinput.ui.components.BarIconButton
 import app.phoneinput.ui.components.IconTile
@@ -51,13 +41,11 @@ import app.phoneinput.ui.components.NavRow
 import app.phoneinput.ui.components.OutlineButton
 import app.phoneinput.ui.components.PmSwitch
 import app.phoneinput.ui.components.PmTile
-import app.phoneinput.ui.components.SectionLabel
 import app.phoneinput.ui.components.rise
 import app.phoneinput.ui.icons.PmIcons
 import app.phoneinput.ui.theme.PmColors
 import app.phoneinput.ui.theme.PmDisplay
 import app.phoneinput.ui.theme.PmMotion
-import kotlinx.coroutines.delay
 import app.phoneinput.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
@@ -82,19 +70,6 @@ private fun controlSummary(stream: StreamUiState): String = when (stream.inputAc
     null -> stringResource(Res.string.connection_tap_to_start)
 }
 
-/** The six one-tap actions on Overview (keys go through the same path as the keyboard). */
-private class QuickAction(val label: String, val icon: ImageVector, val run: () -> Unit)
-
-@Composable
-private fun quickActions() = listOf(
-    QuickAction(stringResource(Res.string.common_copy), PmIcons.Copy) { InputChannel.tap(Keys.letter('c'), Mods.CTRL) },
-    QuickAction(stringResource(Res.string.common_paste), PmIcons.Paste) { InputChannel.tap(Keys.letter('v'), Mods.CTRL) },
-    QuickAction(stringResource(Res.string.common_switch_app), PmIcons.SwitchApp) { InputChannel.action(InputAction.SwitchApp) },
-    QuickAction(stringResource(Res.string.connection_desktop), PmIcons.Monitor) { InputChannel.action(InputAction.ShowDesktop) },
-    QuickAction(stringResource(Res.string.common_screenshot), PmIcons.Screenshot) { InputChannel.tap(Keys.PRINT_SCREEN) },
-    QuickAction(stringResource(Res.string.connection_lock_pc), PmIcons.Lock) { InputChannel.action(InputAction.LockScreen) },
-)
-
 @Composable
 fun OverviewScreen(stream: StreamUiState, settings: AppSettings, wide: Boolean, onOpen: (Dest) -> Unit, onSettings: () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -111,7 +86,7 @@ fun OverviewScreen(stream: StreamUiState, settings: AppSettings, wide: Boolean, 
                     }
                     MicHero(stream, settings, onOpen, Modifier.rise(1))
                     SpeakerRow(stream, settings, Modifier.rise(2))
-                    QuickActionsBlock(stream, Modifier.rise(3))
+                    QuickActionsBlock(settings.quickActions, stream, Modifier.rise(3))
                     DisconnectButton(Modifier.rise(4))
                 }
                 ControlGate(stream, Modifier.weight(1f).fillMaxHeight().rise(1)) {
@@ -139,7 +114,7 @@ fun OverviewScreen(stream: StreamUiState, settings: AppSettings, wide: Boolean, 
                         ControlTile(Dest.Keyboard, stringResource(Res.string.common_keyboard), stringResource(Res.string.connection_keyboard_hint), PmIcons.Keyboard, stream, onOpen, Modifier.weight(1f).rise(3))
                     }
                     Spacer(Modifier.height(14.dp))
-                    QuickActionsBlock(stream, Modifier.rise(4))
+                    QuickActionsBlock(settings.quickActions, stream, Modifier.rise(4))
                     Spacer(Modifier.height(14.dp))
                     DisconnectButton(Modifier.rise(5))
                 }
@@ -244,38 +219,6 @@ private fun ControlTile(dest: Dest, title: String, hint: String, icon: ImageVect
         Spacer(Modifier.weight(1f).heightIn(min = 18.dp))
         Text(title, color = PmColors.Text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
         Text(if (stream.inputAccess == null) hint else status, color = if (stream.inputAccess == null) PmColors.TextMuted else color, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-@Composable
-private fun QuickActionsBlock(stream: StreamUiState, modifier: Modifier = Modifier) {
-    var fired by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(fired) { if (fired != null) { delay(700); fired = null } }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SectionLabel(stringResource(Res.string.connection_quick_actions), Modifier.weight(1f).padding(start = 4.dp))
-            if (stream.inputAccess != InputAccess.Allowed) Text(stringResource(Res.string.connection_asks_computer_first), color = PmColors.TextFaint, fontSize = 12.sp)
-        }
-        quickActions().chunked(3).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { a ->
-                    val on = fired == a.label
-                    PmTile(
-                        onClick = { a.run(); fired = a.label },
-                        modifier = Modifier.weight(1f).height(78.dp),
-                        background = if (on) PmColors.IrisBg else PmColors.Surface,
-                        border = if (on) PmColors.Iris else PmColors.Border,
-                        radius = 20.dp,
-                        padding = PaddingValues(6.dp),
-                    ) {
-                        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
-                            Icon(a.icon, contentDescription = null, tint = if (on) PmColors.IrisSoft else PmColors.Iris, modifier = Modifier.size(20.dp))
-                            Text(a.label, color = PmColors.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 

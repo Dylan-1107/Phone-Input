@@ -1,8 +1,14 @@
 package app.phoneinput.android
 
 import android.Manifest
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothManager
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -29,11 +35,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
-import android.content.Intent
-import androidx.compose.runtime.rememberCoroutineScope
 import app.phoneinput.protocol.PairingUri
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -54,6 +58,7 @@ import app.phoneinput.android.ui.ScreenHub
 import app.phoneinput.android.ui.PcViewerScreen
 import app.phoneinput.android.ui.StreamFeel
 import app.phoneinput.android.ui.Buzzer
+import app.phoneinput.android.ui.hasConnectPermission
 import app.phoneinput.android.ui.pmHapticSink
 import app.phoneinput.ui.components.LocalPmHaptics
 import androidx.compose.runtime.CompositionLocalProvider
@@ -61,13 +66,22 @@ import app.phoneinput.android.update.AppUpdates
 import app.phoneinput.ui.theme.PhoneInputTheme
 import app.phoneinput.ui.theme.PmColors
 
+/** 每次打开只消费一次，主动断开回到连接页时不重复发起。 */
+private class LaunchRequest(val link: String?)
+
 class MainActivity : ComponentActivity() {
-    /** A phoneinput://connect link this activity was opened with (e.g. from the camera app). */
-    private val pendingLink = MutableStateFlow<String?>(null)
+    private val pendingLaunch = MutableStateFlow<LaunchRequest?>(null)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        pendingLink.value = intent.dataString
+        if (intent.dataString != null || intent.action == Intent.ACTION_MAIN && pendingLaunch.value == null) {
+            pendingLaunch.value = LaunchRequest(intent.dataString)
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        pendingLaunch.value?.let { outState.putString("pendingLaunch", it.link) }
+        super.onSaveInstanceState(outState)
     }
 
     /** The navigation bar is hidden by default; a swipe from the edge shows it briefly. */
@@ -108,12 +122,16 @@ class MainActivity : ComponentActivity() {
         val settings = AppSettings.get(this)
         AppUpdates.init(this)
         Buzzer.init(applicationContext)
-        pendingLink.value = intent?.dataString
+        if (savedInstanceState == null) {
+            pendingLaunch.value = LaunchRequest(intent?.dataString)
+        } else if (savedInstanceState.containsKey("pendingLaunch")) {
+            pendingLaunch.value = LaunchRequest(savedInstanceState.getString("pendingLaunch"))
+        }
         setContent {
             PhoneInputTheme {
                 val uiHaptics by settings.uiHaptics.state.collectAsState()
                 CompositionLocalProvider(LocalPmHaptics provides if (uiHaptics) pmHapticSink else null) {
-                    AndroidRoot(settings, pendingLink)
+                    AndroidRoot(settings, pendingLaunch)
                 }
             }
         }
@@ -137,13 +155,14 @@ private enum class Screen(val dest: Dest?) {
 private fun Dest.screen(): Screen = Screen.entries.first { it.dest == this }
 
 @Composable
-private fun AndroidRoot(settings: AppSettings, pendingLink: MutableStateFlow<String?>) {
+private fun AndroidRoot(settings: AppSettings, pendingLaunch: MutableStateFlow<LaunchRequest?>) {
     val context = LocalContext.current
     val stream by StreamController.state.collectAsState()
     StreamFeel(stream, LocalPmHaptics.current != null)
     ProjectionConsent(stream)
     var screen by rememberSaveable { mutableStateOf(
             when {
+                stream.link == LinkState.Connecting -> Screen.Connecting
                 StreamController.isStreaming -> Screen.Overview
                 !settings.onboarded.value -> Screen.Welcome
                 else -> Screen.Connect
@@ -153,7 +172,8 @@ private fun AndroidRoot(settings: AppSettings, pendingLink: MutableStateFlow<Str
     var keyboardReturn by rememberSaveable { mutableStateOf(Screen.Overview) }
     var guideReturn by rememberSaveable { mutableStateOf(Screen.Connect) }
     var pendingHost by remember { mutableStateOf<Host?>(null) }
-    var permissionDenied by remember { mutableStateOf(false) }
+    var permissionDenied by rememberSaveable { mutableStateOf(false) }
+    val request by pendingLaunch.collectAsState()
 
     val permissions = buildList {
         add(Manifest.permission.RECORD_AUDIO)
@@ -163,59 +183,82 @@ private fun AndroidRoot(settings: AppSettings, pendingLink: MutableStateFlow<Str
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         val host = pendingHost
         pendingHost = null
-        if (result[Manifest.permission.RECORD_AUDIO] == true && host != null) {
-            permissionDenied = false
-            startSession(context, settings, host)
-            screen = Screen.Connecting
-        } else {
-            permissionDenied = true
+        if (host != null && !StreamController.isStreaming && pendingLaunch.value?.link == null) {
+            permissionDenied = result[Manifest.permission.RECORD_AUDIO] != true
+            if (!permissionDenied) {
+                startSession(context, settings, host)
+                screen = Screen.Connecting
+            }
         }
     }
 
-    fun connect(host: Host) {
+    fun connect(host: Host, automatic: Boolean = false) {
+        if (StreamController.isStreaming || pendingHost != null) return
+        pendingLaunch.value = null
         StreamController.clearError()
+        permissionDenied = false
+        if (automatic && !canReachTransport(context, host)) {
+            StreamController.finished(error = null, deviceNotFound = true)
+            return
+        }
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (granted) {
-            startSession(context, settings, host)
+            startSession(context, settings, host, automatic)
             screen = Screen.Connecting
+        } else if (automatic) {
+            // 权限已撤销时，等用户手动选设备后再申请。
+            permissionDenied = true
         } else {
             pendingHost = host
             launcher.launch(permissions)
         }
     }
 
-    val scope = rememberCoroutineScope()
-    var qrBusy by remember { mutableStateOf(false) }
+    fun retry() {
+        settings.lastConnectedHost?.let { connect(it, automatic = true) }
+    }
 
-    /** QR code or phoneinput:// link → find the reachable address → save and connect. */
-    fun connectFromLink(raw: String) {
+    LaunchedEffect(request, pendingHost) {
+        val launch = request ?: return@LaunchedEffect
+        if (pendingHost != null) return@LaunchedEffect
+        StreamController.uiVisible.first { it }
+        val raw = launch.link
+        if (raw == null) {
+            if (pendingLaunch.compareAndSet(launch, null) && screen == Screen.Connect && settings.onboarded.value) retry()
+            return@LaunchedEffect
+        }
         val info = PairingUri.parse(raw)
+        val current = StreamController.state.value
+        if (current.automatic && current.link == LinkState.Connecting && info != null) {
+            // 显式配对优先，等旧服务真正退出再交给新电脑。
+            StreamController.stop(context)
+            StreamController.state.first { it.link == LinkState.Idle }
+        }
+        if (StreamController.isStreaming) {
+            pendingLaunch.compareAndSet(launch, null)
+            return@LaunchedEffect
+        }
+        screen = Screen.Connect
         if (info == null) {
-            StreamController.reportError(context.getString(app.phoneinput.R.string.native_qr_invalid))
-            return
-        }
-        if (!StreamController.isStreaming) {
-            qrBusy = true
-            scope.launch {
-                val host = QrPairing.resolve(info)
-                qrBusy = false
-                settings.rememberHost(host)
-                connect(host)
+            if (pendingLaunch.compareAndSet(launch, null)) {
+                StreamController.reportError(context.getString(app.phoneinput.R.string.native_qr_invalid))
             }
+            return@LaunchedEffect
         }
+        StreamController.clearError()
+        val host = QrPairing.resolve(info)
+        StreamController.uiVisible.first { it }
+        if (pendingLaunch.compareAndSet(launch, null)) connect(host)
     }
 
-    val link by pendingLink.collectAsState()
-    LaunchedEffect(link) {
-        link?.let {
-            pendingLink.value = null
-            connectFromLink(it)
+    LaunchedEffect(stream.link, screen) {
+        val current = StreamController.state.value
+        if (current.link == LinkState.Idle && (screen.dest != null || screen == Screen.Connecting)) {
+            screen = Screen.Connect
+        } else if (screen == Screen.Connecting && current.automatic &&
+            (current.link == LinkState.Live || current.link == LinkState.Standby)) {
+            screen = Screen.Overview
         }
-    }
-
-    // When a session ends (by the user, the computer, or an error) go back to the device list.
-    LaunchedEffect(stream.link) {
-        if (stream.link == LinkState.Idle && (screen.dest != null || screen == Screen.Connecting)) screen = Screen.Connect
     }
 
     fun finishWelcome() {
@@ -232,7 +275,11 @@ private fun AndroidRoot(settings: AppSettings, pendingLink: MutableStateFlow<Str
             Screen.Guide -> guideReturn
             Screen.Settings -> settingsReturn
             Screen.Keyboard -> keyboardReturn
-            Screen.Overview, Screen.Connecting -> Screen.Connect
+            Screen.Connecting -> {
+                if (StreamController.state.value.link == LinkState.Connecting) StreamController.stop(context)
+                Screen.Connect
+            }
+            Screen.Overview -> Screen.Connect
             else -> Screen.Overview
         }
     }
@@ -258,12 +305,13 @@ private fun AndroidRoot(settings: AppSettings, pendingLink: MutableStateFlow<Str
                 stream = stream,
                 settings = settings,
                 permissionDenied = permissionDenied,
-                onConnect = ::connect,
+                onConnect = { connect(it) },
+                onRetry = ::retry,
                 onScanQr = {
                     StreamController.clearError()
-                    QrPairing.scan(context, onResult = ::connectFromLink, onError = StreamController::reportError)
+                    QrPairing.scan(context, onResult = { pendingLaunch.value = LaunchRequest(it) }, onError = StreamController::reportError)
                 },
-                qrBusy = qrBusy,
+                qrBusy = request?.link != null,
                 onOpenLive = { screen = Screen.Overview },
                 onSettings = ::openSettings,
             )
@@ -308,14 +356,26 @@ private fun AndroidRoot(settings: AppSettings, pendingLink: MutableStateFlow<Str
     }
 }
 
+@SuppressLint("MissingPermission") // 先检查蓝牙权限，取消配对后不再触发系统配对弹窗。
+private fun canReachTransport(context: Context, host: Host): Boolean = when (host.transport) {
+    Transport.WiFi -> {
+        val networks = context.getSystemService(ConnectivityManager::class.java)
+        networks?.getNetworkCapabilities(networks.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+    }
+    Transport.Bluetooth -> hasConnectPermission(context) &&
+        context.getSystemService(BluetoothManager::class.java)?.adapter?.bondedDevices?.any { it.address == host.address } == true
+    Transport.Usb -> true
+}
+
 /** Connects with the mic and speaker as they were last time, if the user wants that. */
-private fun startSession(context: android.content.Context, settings: AppSettings, host: Host) {
+private fun startSession(context: Context, settings: AppSettings, host: Host, automatic: Boolean = false) {
     val restore = settings.restoreState.value
     StreamController.start(
         context,
         host,
         micOn = !settings.floatingMic.value && (!restore || settings.micOn.value),
         speaker = restore && settings.speakerOn.value,
+        automatic = automatic,
     )
 }
 

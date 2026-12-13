@@ -188,11 +188,23 @@ private fun Sidebar(state: DesktopState, controller: DesktopController, onShowQr
                 }
                 recent.forEach { RecentRow(it, onForget = { controller.forgetRecent(it.sessionId) }) }
             }
+            TrustedViewers(state.trustedViewers, controller::forgetViewer)
         }
         ThisComputer(state, controller, onShowQr)
     }
 }
 
+@Composable
+internal fun TrustedViewers(viewers: Map<String, app.phoneinput.desktop.share.ViewerGrant>, forget: (String) -> Unit) {
+    if (viewers.isEmpty()) return
+    SectionLabel(stringResource(Res.string.sharing_trusted), Modifier.padding(start = 6.dp, top = 14.dp))
+    viewers.forEach { (id, grant) ->
+        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(grant.name, Modifier.weight(1f), color = PmColors.Text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            TextLink(stringResource(Res.string.sharing_forget)) { forget(id) }
+        }
+    }
+}
 @Composable
 private fun DeviceRow(device: StreamServer.Device, index: Int, level: Float?, muted: Boolean, onSelect: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }

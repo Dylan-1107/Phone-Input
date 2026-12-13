@@ -36,6 +36,7 @@ object ScreenWire {
 
     /** Basic mode, phone → computer: whether its Accessibility service is on, so input can work at all. */
     const val T_CONTROL_READY = 7
+    const val T_APPROVAL_REQUIRED = 8
 
     /** TCP port of the computer's screen service (PC screen on the phone; Basic mode). Encrypted. */
     const val SCREEN_PORT = 5826
@@ -109,6 +110,9 @@ sealed class ServerMsg {
     /** Basic mode: the phone can be controlled (its "PhoneInput control" service is on). */
     data class ControlReady(val ready: Boolean) : ServerMsg()
 
+    /** 只有需要人工核对时，手机才显示当前连接的验证码。 */
+    data object ApprovalRequired : ServerMsg()
+
     fun encode(): ByteArray = when (this) {
         is Hello -> ScreenWire.frame(ScreenWire.T_HELLO, Bytes().u8(version).u16(sdk).str(model).done())
         is VideoSize -> ScreenWire.frame(ScreenWire.T_VIDEO_SIZE, Bytes().u16(width).u16(height).u16(screenWidth).u16(screenHeight).done())
@@ -120,6 +124,7 @@ sealed class ServerMsg {
         )
         is State -> ScreenWire.frame(ScreenWire.T_STATE, Bytes().u8((if (control) 1 else 0) or (if (paused) 2 else 0)).done())
         is ControlReady -> ScreenWire.frame(ScreenWire.T_CONTROL_READY, Bytes().u8(if (ready) 1 else 0).done())
+        ApprovalRequired -> ScreenWire.frame(ScreenWire.T_APPROVAL_REQUIRED, ByteArray(0))
     }
 
     companion object {
@@ -140,6 +145,7 @@ sealed class ServerMsg {
                 }
                 ScreenWire.T_STATE -> r.u8().let { State(it and 1 != 0, it and 2 != 0) }
                 ScreenWire.T_CONTROL_READY -> ControlReady(r.u8() == 1)
+                ScreenWire.T_APPROVAL_REQUIRED -> ApprovalRequired
                 else -> null
             }
         }
@@ -175,7 +181,10 @@ sealed class ControlMsg {
     data class Click(val x: Int, val y: Int, val width: Int, val height: Int, val button: Int) : ControlMsg()
 
     /** First message from a phone that wants to see the computer's screen. */
-    data class ViewHello(val version: Int, val name: String, val control: Boolean) : ControlMsg()
+    data class ViewHello(
+        val version: Int, val name: String, val control: Boolean,
+        val publicKey: String = "", val signature: String = "",
+    ) : ControlMsg()
 
     /** First message from a phone that shows its own screen (Basic mode); then it sends [ServerMsg]s. */
     data class SourceHello(val version: Int, val name: String, val model: String) : ControlMsg()
@@ -191,7 +200,10 @@ sealed class ControlMsg {
         is SelectDisplay -> ScreenWire.frame(ScreenWire.T_SELECT_DISPLAY, Bytes().u8(index).done())
         is Tap -> ScreenWire.frame(ScreenWire.T_TAP, Bytes().u8(code).u8(mods).done())
         is Click -> ScreenWire.frame(ScreenWire.T_CLICK, Bytes().u16(x).u16(y).u16(width).u16(height).u8(button).done())
-        is ViewHello -> ScreenWire.frame(ScreenWire.T_VIEW_HELLO, Bytes().u8(version).u8(if (control) 1 else 0).str(name).done())
+        is ViewHello -> ScreenWire.frame(ScreenWire.T_VIEW_HELLO,
+            Bytes().u8(version).u8(if (control) 1 else 0).str(name).apply {
+                if (publicKey.isNotEmpty()) str(publicKey).str(signature)
+            }.done())
         is SourceHello -> ScreenWire.frame(ScreenWire.T_SOURCE_HELLO, Bytes().u8(version).str(name).str(model).done())
     }
 
@@ -212,7 +224,8 @@ sealed class ControlMsg {
                 ScreenWire.T_VIEW_HELLO -> {
                     val version = r.u8()
                     val control = r.u8() == 1
-                    ViewHello(version, r.str(), control)
+                    val name = r.str()
+                    if (r.hasMore()) ViewHello(version, name, control, r.str(), r.str()) else ViewHello(version, name, control)
                 }
                 ScreenWire.T_SOURCE_HELLO -> SourceHello(r.u8(), r.str(), r.str())
                 else -> null
@@ -273,6 +286,7 @@ private class Bytes(capacity: Int = 32) {
 
 private class Reader(private val b: ByteArray) {
     private var p = 0
+    fun hasMore() = p < b.size
     fun u8(): Int {
         require(p < b.size) { "Short screen message" }
         return b[p++].toInt() and 0xFF

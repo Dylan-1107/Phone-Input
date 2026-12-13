@@ -74,7 +74,8 @@ private fun ShareRequestCard(req: ShareRequest, state: DesktopState, controller:
             IconTile(PmIcons.Monitor, size = 40.dp, tint = PmColors.Iris, background = PmColors.Bg.copy(alpha = 0.5f))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(stringResource(Res.string.sharing_request, req.phoneName), color = PmColors.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                Text(stringResource(Res.string.sharing_match), color = PmColors.IrisSoft.copy(alpha = 0.85f), fontSize = 12.sp)
+                Text(stringResource(if (req.canRemember) Res.string.sharing_remember else Res.string.sharing_match),
+                    color = PmColors.IrisSoft.copy(alpha = 0.85f), fontSize = 12.sp)
             }
             Text(
                 req.code.chunked(3).joinToString(" "),

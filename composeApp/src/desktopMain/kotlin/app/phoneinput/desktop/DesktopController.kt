@@ -26,6 +26,7 @@ import app.phoneinput.desktop.share.DisplayChoice
 import app.phoneinput.desktop.share.PcShareServer
 import app.phoneinput.desktop.share.ShareRequest
 import app.phoneinput.desktop.share.ShareSession
+import app.phoneinput.desktop.share.ViewerGrant
 import app.phoneinput.desktop.screen.ScreenUi
 import app.phoneinput.protocol.ControlMsg
 import app.phoneinput.desktop.win.Autostart
@@ -99,6 +100,7 @@ data class DesktopState(
     /** Phones asking to see this computer's screen, and phones that see it. */
     val shareRequests: List<ShareRequest> = emptyList(),
     val shareSessions: List<ShareSession> = emptyList(),
+    val trustedViewers: Map<String, ViewerGrant> = emptyMap(),
     val displays: List<DisplayChoice> = emptyList(),
 ) {
     /** Phones waiting for the user to allow mouse and keyboard control. */
@@ -175,7 +177,15 @@ class DesktopController : AutoCloseable {
     private val phoneSound = app.phoneinput.desktop.audio.PhoneSoundPlayer()
 
     /** This computer's screen on phones (and Basic-mode phones sending theirs). */
+    private val viewerPrefs = prefs.node("trustedViewers")
     private val share = PcShareServer(
+        initialViewers = viewerPrefs.keys().mapNotNull { id ->
+            ViewerGrant.decode(viewerPrefs.get(id, ""))?.let { id to it }
+        }.toMap(),
+        saveViewer = { id, grant ->
+            if (grant == null) viewerPrefs.remove(id) else viewerPrefs.put(id, grant.encode())
+            viewerPrefs.flush()
+        },
         typeText = { text -> inputRouter?.injector?.text(text) },
         tapKey = { code, mods -> inputRouter?.injector?.tap(code, mods) },
         scrollWheel = { h, v ->
@@ -235,6 +245,7 @@ class DesktopController : AutoCloseable {
             share.requests.collect { r -> _state.update { it.copy(shareRequests = r, displays = if (r.isNotEmpty()) share.displays else it.displays) } }
         }
         scope.launch { share.sessions.collect { s -> _state.update { it.copy(shareSessions = s) } } }
+        scope.launch { share.viewers.collect { v -> _state.update { it.copy(trustedViewers = v) } } }
 
         scope.launch {
             while (isActive) {
@@ -407,6 +418,8 @@ class DesktopController : AutoCloseable {
     fun answerShare(id: Int, allow: Boolean, control: Boolean, display: Int) = share.answer(id, allow, control, display)
 
     fun stopShare(id: Int) = share.stop(id)
+
+    fun forgetViewer(identity: String) = share.forgetViewer(identity)
 
     fun setShareControl(id: Int, on: Boolean) = share.setControl(id, on)
 

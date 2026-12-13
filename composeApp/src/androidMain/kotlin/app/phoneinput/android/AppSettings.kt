@@ -62,6 +62,7 @@ data class Host(
 /** User preferences, persisted in SharedPreferences and observable as StateFlows. */
 class AppSettings private constructor(context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences("phoneinput", Context.MODE_PRIVATE)
+    internal val quickActions = QuickActionStore(prefs)
 
     inner class BoolPref(private val key: String, default: Boolean) {
         private val flow = MutableStateFlow(prefs.getBoolean(key, default))
@@ -182,13 +183,21 @@ class AppSettings private constructor(context: Context) {
         prefs.edit().putString(KEY_NS, level.key).apply()
     }
 
-    /** Saves (or moves to the top) a host after connecting. A name the user gave it is kept. */
-    fun rememberHost(host: Host) {
-        // USB is always offered and Bluetooth lists the phone's paired computers; nothing to save.
-        if (host.transport != Transport.WiFi) return
+    internal val lastConnectedHost: Host?
+        get() = lastSuccessfulHost(prefs.getString(KEY_CONNECTED, null), prefs.getString(KEY_BT_NAME, null), _savedHosts.value)
+
+    /** 首次收到电脑的肯定回应时才记录。USB 和蓝牙不混入 Wi-Fi 列表。 */
+    internal fun rememberConnectedHost(host: Host) {
+        if (!onboarded.value) onboarded.set(true)
+        val editor = prefs.edit().putString(KEY_CONNECTED, host.key)
+            .putString(KEY_BT_NAME, host.name.takeIf { host.transport == Transport.Bluetooth })
+        if (host.transport != Transport.WiFi) {
+            editor.apply()
+            return
+        }
         val existing = _savedHosts.value.firstOrNull { it.key == host.key }
         val saved = if (existing != null && existing.customName) host.copy(name = existing.name, customName = true) else host
-        writeSavedHosts(listOf(saved) + _savedHosts.value.filter { it.key != host.key })
+        writeSavedHosts(listOf(saved) + _savedHosts.value.filter { it.key != host.key }, editor)
     }
 
     /** Replaces [old] with [updated] (rename and/or new address), keeping its position. */
@@ -199,8 +208,12 @@ class AppSettings private constructor(context: Context) {
 
     fun removeHost(host: Host) = writeSavedHosts(_savedHosts.value.filter { it.key != host.key })
 
-    private fun writeSavedHosts(list: List<Host>) {
+    private fun writeSavedHosts(list: List<Host>, success: SharedPreferences.Editor? = null) {
         val trimmed = list.take(MAX_SAVED)
+        val editor = success ?: prefs.edit().apply {
+            val last = lastConnectedHost
+            if (last?.transport == Transport.WiFi && trimmed.none { it.key == last.key }) remove(KEY_CONNECTED)
+        }
         _savedHosts.value = trimmed
         val json = JSONArray()
         trimmed.forEach {
@@ -213,7 +226,7 @@ class AppSettings private constructor(context: Context) {
                     .put("os", it.os.code),
             )
         }
-        prefs.edit().putString(KEY_HOSTS, json.toString()).apply()
+        editor.putString(KEY_HOSTS, json.toString()).apply()
     }
 
     private fun readSavedHosts(): List<Host> {
@@ -250,6 +263,8 @@ class AppSettings private constructor(context: Context) {
         private const val KEY_MIC = "micSource"
         private const val KEY_NS = "noiseSuppressionLevel"
         private const val KEY_HOSTS = "savedHosts"
+        private const val KEY_CONNECTED = "lastSuccessfulHost"
+        private const val KEY_BT_NAME = "lastSuccessfulBluetoothName"
         private const val MAX_SAVED = 12
 
         @Volatile

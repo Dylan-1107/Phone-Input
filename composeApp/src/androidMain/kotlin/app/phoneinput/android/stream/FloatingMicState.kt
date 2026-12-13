@@ -4,6 +4,7 @@ import app.phoneinput.protocol.InputAccess
 import app.phoneinput.protocol.Keys
 import app.phoneinput.protocol.Packet
 import app.phoneinput.protocol.PhoneInputProtocol
+import kotlin.math.abs
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** 每次按下独立标识。录音器冷启动期间松手又按下，旧录音器不能把首帧交给下一次。 */
@@ -87,6 +88,31 @@ internal fun micAvailability(
     else -> MicAvailability.Ready
 }
 
+/** 光晕靠近屏幕边缘时只裁窗口，不推移球心，也不缩短可拖动范围。 */
+internal class FloatingMicFrame(val screenWidth: Int, private val screenHeight: Int, val radius: Int, private val glowRadius: Int) {
+    private val margin = radius * 6 / 28
+    val maxY = (screenHeight - 2 * (radius + margin)).coerceAtLeast(0)
+    var centerX = 0
+        set(value) { field = value.coerceIn(0, screenWidth) }
+    var y = 0
+        set(value) { field = value.coerceIn(0, maxY) }
+    var live = false
+
+    private val extent get() = if (live) glowRadius else radius
+    private val centerY get() = y + radius + margin
+    val left get() = (centerX - extent).coerceAtLeast(0)
+    val top get() = (centerY - extent).coerceAtLeast(0)
+    val width get() = (centerX + extent).coerceAtMost(screenWidth) - left
+    val height get() = (centerY + extent).coerceAtMost(screenHeight) - top
+    val localCenterX get() = centerX - left
+    val localCenterY get() = centerY - top
+
+    fun targetX(right: Boolean, expanded: Boolean): Int {
+        val inset = if (expanded) (radius + 2 * margin).coerceAtMost(screenWidth / 2) else 0
+        return if (right) screenWidth - inset else inset
+    }
+}
+
 /** 首次点击只展开。只有新的一次按下才能触发收音，任何中断都会回到贴边状态。 */
 internal class FloatingMicGesture(private val start: () -> Boolean, private val stop: () -> Unit) {
     enum class Stage { Docked, Tapping, Expanded, Holding, Dragging }
@@ -102,9 +128,13 @@ internal class FloatingMicGesture(private val start: () -> Boolean, private val 
         }
     }
 
-    fun drag() {
+    /** 只在第一次越过系统拖动阈值时切换，按住收音中拖动要先松键。 */
+    fun beginDrag(dx: Float, dy: Float, slop: Int): Boolean {
+        if (stage != Stage.Tapping && stage != Stage.Holding) return false
+        if (abs(dx) <= slop && abs(dy) <= slop) return false
         if (stage == Stage.Holding) stop()
-        if (stage == Stage.Holding || stage == Stage.Tapping) stage = Stage.Dragging
+        stage = Stage.Dragging
+        return true
     }
 
     fun up() {

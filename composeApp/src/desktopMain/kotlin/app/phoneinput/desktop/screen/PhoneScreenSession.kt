@@ -174,7 +174,7 @@ class PhoneScreenSession(
                             Log.i("Phone screen: the phone ${if (msg.ready) "accepts" else "doesn't accept"} mouse and keyboard input")
                             _state.update { it.copy(controlReady = msg.ready) }
                         }
-                        is ServerMsg.Displays, is ServerMsg.State -> Unit
+                        is ServerMsg.Displays, is ServerMsg.State, ServerMsg.ApprovalRequired -> Unit
                         null -> Unit
                     }
                 }

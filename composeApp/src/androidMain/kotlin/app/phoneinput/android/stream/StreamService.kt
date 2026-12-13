@@ -27,6 +27,7 @@ import app.phoneinput.android.AppSettings
 import app.phoneinput.android.Host
 import app.phoneinput.android.MainActivity
 import app.phoneinput.android.Transport
+import app.phoneinput.android.observeFirstConnection
 import app.phoneinput.android.ui.Buzzer
 import app.phoneinput.android.ui.Feel
 import app.phoneinput.protocol.HostOs
@@ -61,23 +62,39 @@ class StreamService : Service() {
                     return START_NOT_STICKY
                 }
                 currentHost = host
-                startInForeground(host)
+                try {
+                    startInForeground(host)
+                } catch (_: SecurityException) {
+                    shutdown(getString(R.string.mic_permission))
+                    return START_NOT_STICKY
+                } catch (_: IllegalStateException) {
+                    shutdown(getString(R.string.stream_stopped))
+                    return START_NOT_STICKY
+                }
                 acquireWifiLock()
                 floatingMic?.close()
                 engine?.stop()
                 val settings = AppSettings.get(this)
-                settings.rememberHost(host)
-                engine = StreamEngine(
+                val start = StreamController.state.value
+                lateinit var session: StreamEngine
+                session = StreamEngine(
                     this, host, settings, deviceName(),
-                    onFinished = { error -> main.post { shutdown(error) } },
+                    onFinished = { error -> main.post { if (engine === session) shutdown(error) } },
                     onMutedTalk = { main.post { remindMuted(settings) } },
                     onScreenAsk = { main.post { notifyScreenAsk(host) } },
-                ).also {
-                    it.start()
-                    floatingMic = FloatingMicOverlay(this, settings, it)
-                }
+                )
+                engine = session
+                session.start()
+                floatingMic = FloatingMicOverlay(this, settings, session)
                 screenWatch?.cancel()
                 screenWatch = MainScope().launch {
+                    launch {
+                        observeFirstConnection(
+                            StreamController.state, start,
+                            onConnected = settings::rememberConnectedHost,
+                            onTimeout = { shutdown(error = null, deviceNotFound = true) },
+                        )
+                    }
                     launch {
                         StreamController.state.map { it.screenShared to it.screenControl }.distinctUntilChanged()
                             .collect { (shared, _) -> showScreenShared(host, shared) }
@@ -97,7 +114,7 @@ class StreamService : Service() {
                     }
                 }
             }
-            ACTION_STOP -> shutdown(error = null)
+            ACTION_STOP -> if (engine != null) shutdown(error = null) else stopSelf()
             ACTION_SCREEN_STOP -> ScreenChannel.stop()
             ACTION_PROJECTION -> onProjection(intent)
             ACTION_UNMUTE -> {
@@ -338,7 +355,7 @@ class StreamService : Service() {
         currentHost?.let { startInForeground(it) }
     }
 
-    private fun shutdown(error: String?) {
+    private fun shutdown(error: String?, deviceNotFound: Boolean = false) {
         floatingMic?.close()
         floatingMic = null
         basicSource?.close()
@@ -354,7 +371,7 @@ class StreamService : Service() {
         engine?.stop()
         engine = null
         releaseWifiLock()
-        StreamController.finished(error)
+        StreamController.finished(error, deviceNotFound)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -362,11 +379,12 @@ class StreamService : Service() {
     override fun onDestroy() {
         floatingMic?.close()
         floatingMic = null
+        // 正常关闭已在 shutdown 清理状态，旧服务销毁时不要覆盖刚发起的重试。
         engine?.stop()
+        if (engine != null) StreamController.finished(null)
         engine = null
         screenWatch?.cancel()
         releaseWifiLock()
-        if (StreamController.isStreaming) StreamController.finished(null)
         super.onDestroy()
     }
 

@@ -25,7 +25,7 @@ class FloatingMicTest {
         gesture.timeout()
         assertEquals(Stage.Docked, gesture.stage)
         gesture.down()
-        gesture.drag()
+        gesture.beginDrag(12f, 0f, 8)
         gesture.up()
         assertEquals(Stage.Docked, gesture.stage)
     }
@@ -68,7 +68,7 @@ class FloatingMicTest {
             gesture.down()
             gesture.up()
             gesture.down()
-            if (drag) gesture.drag() else gesture.cancel()
+            if (drag) gesture.beginDrag(0f, -10f, 8) else gesture.cancel()
             assertNull(hold.current)
             gesture.up()
             assertEquals(listOf(true, false), calls)
@@ -119,6 +119,98 @@ class FloatingMicTest {
         for (access in InputAccess.entries.filterNot { it == InputAccess.Allowed } + null) {
             assertEquals(MicAvailability.NeedsControl, state(access = access))
         }
+    }
+
+    @Test fun dockedWindowIsOnlyTheVisibleHalfOnEachSide() {
+        val frame = FloatingMicFrame(361, 800, radius = 28, glowRadius = 88)
+        for (right in listOf(false, true)) {
+            frame.centerX = frame.targetX(right, expanded = false)
+            assertEquals(28, frame.width)
+            assertEquals(56, frame.height)
+            assertEquals(if (right) 333 else 0, frame.left)
+            assertEquals(if (right) 28 else 0, frame.localCenterX)
+            frame.centerX += if (right) -11 else 11
+            assertEquals(39, frame.width)
+            assertEquals(if (right) 322 else 0, frame.left)
+            assertEquals(if (right) 28 else 11, frame.localCenterX)
+        }
+    }
+
+    @Test fun openingAndRecordingKeepTheWholeCircleOnScreenAndTheCenterStill() {
+        val frame = FloatingMicFrame(360, 800, radius = 28, glowRadius = 88)
+        for (right in listOf(false, true)) for (y in listOf(0, frame.maxY / 2, frame.maxY)) {
+            frame.centerX = frame.targetX(right, expanded = true)
+            frame.y = y
+            assertEquals(56, frame.width)
+            assertEquals(28, frame.localCenterX)
+            assertEquals(right, FloatingMicGesture.dockRight(frame.centerX, frame.screenWidth))
+            val xCenter = frame.left + frame.width / 2
+            val yCenter = frame.top + frame.height / 2
+            frame.live = true
+            assertEquals(128, frame.width)
+            assertEquals(if (y == frame.maxY / 2) 176 else 122, frame.height)
+            assertTrue(frame.left >= 0 && frame.left + frame.width <= 360)
+            assertTrue(frame.top >= 0 && frame.top + frame.height <= 800)
+            assertEquals(xCenter, frame.left + frame.localCenterX)
+            assertEquals(yCenter, frame.top + frame.localCenterY)
+            frame.live = false
+            assertEquals(56, frame.width)
+            assertEquals(56, frame.height)
+        }
+    }
+
+    @Test fun draggingOutsideTheDisplayCannotLoseTheHandle() {
+        val frame = FloatingMicFrame(320, 640, radius = 28, glowRadius = 88)
+        frame.centerX = -80
+        frame.y = 700
+        assertEquals(0, frame.left)
+        assertEquals(28, frame.width)
+        assertEquals(1f, FloatingMicGesture.fraction(frame.y, frame.maxY))
+        frame.centerX = 400
+        frame.y = -10
+        assertEquals(320, frame.left + frame.width)
+        assertEquals(28, frame.width)
+        assertEquals(0f, FloatingMicGesture.fraction(frame.y, frame.maxY))
+        assertFalse(FloatingMicGesture.dockRight(159, frame.screenWidth))
+        assertTrue(FloatingMicGesture.dockRight(160, frame.screenWidth))
+    }
+
+    @Test fun jitterDoesNotInterruptTheHoldButCrossingSlopReleasesExactlyOnce() {
+        val keys = mutableListOf<Boolean>()
+        val hold = MicHold { keys.add(it) }
+        val gesture = FloatingMicGesture(hold::begin, hold::end)
+        gesture.down()
+        assertFalse(gesture.beginDrag(-8f, 8f, 8))
+        gesture.up()
+        gesture.down()
+        assertFalse(gesture.beginDrag(8f, -8f, 8))
+        assertEquals(Stage.Holding, gesture.stage)
+        assertEquals(listOf(true), keys)
+        assertTrue(gesture.beginDrag(-8.1f, 0f, 8))
+        assertEquals(listOf(true, false), keys)
+        gesture.timeout()
+        assertEquals(Stage.Dragging, gesture.stage)
+        assertFalse(gesture.beginDrag(0f, 30f, 8))
+        gesture.cancel()
+        gesture.up()
+        assertEquals(Stage.Docked, gesture.stage)
+        assertEquals(listOf(true, false), keys)
+    }
+
+    @Test fun deniedPressAndStaleMovesCannotStartAnotherHold() {
+        var starts = 0
+        val gesture = FloatingMicGesture({ starts++; false }, { error("没有按下的键不应松开") })
+        gesture.down()
+        gesture.up()
+        gesture.down()
+        assertEquals(Stage.Docked, gesture.stage)
+        assertFalse(gesture.beginDrag(20f, 0f, 8))
+        gesture.up()
+        gesture.down()
+        gesture.cancel()
+        gesture.up()
+        assertEquals(Stage.Docked, gesture.stage)
+        assertEquals(1, starts)
     }
 
     @Test fun dragSnapsToNearestSideAndRestoresRelativeHeight() {
