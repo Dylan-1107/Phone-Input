@@ -9,7 +9,7 @@
     <string name="native_unmute">取消静音</string>
     <string name="float_permission">请在系统设置中允许 PhoneInput 显示在其他应用上层。</string>
     <string name="float_standby">请在电脑上选择这台手机作为麦克风。</string>
-    <string name="float_allow_control">请在电脑端 PhoneInput 允许这台手机控制鼠标和键盘。</string>
+    <string name="float_allow_control">收音前，请在电脑端 PhoneInput 允许这台手机控制鼠标和键盘。</string>
     <string name="float_in_call">通话中，麦克风暂不可用</string>
     <string name="float_mic_blocked">系统已关闭麦克风访问</string>
     <string name="float_recording">正在收音，松手即停</string>

@@ -9,7 +9,7 @@
     <string name="native_unmute">Unmute</string>
     <string name="float_permission">Allow PhoneInput to display over other apps in Settings.</string>
     <string name="float_standby">Select this phone as the microphone on the computer.</string>
-    <string name="float_allow_control">Allow mouse and keyboard control in PhoneInput on the computer.</string>
+    <string name="float_allow_control">To record, allow mouse and keyboard control in PhoneInput on your computer.</string>
     <string name="float_in_call">Microphone unavailable during a call</string>
     <string name="float_mic_blocked">Microphone access is off in system settings</string>
     <string name="float_recording">Recording. Release to stop.</string>

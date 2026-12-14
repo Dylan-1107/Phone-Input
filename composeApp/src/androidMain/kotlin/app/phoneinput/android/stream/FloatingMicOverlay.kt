@@ -135,8 +135,19 @@ internal class FloatingMicOverlay(
             hide()
         } else if (availability != next || button == null) {
             availability = next
-            cancelGesture()
-            if (button == null) show() else dock()
+            // 授权回执不能吞掉正在进行的点按，也不重置展开倒计时。收音中失去权限则立即松键。
+            when {
+                button == null -> show()
+                gesture.stage == Stage.Expanded -> {
+                    engine.expandMic(next == MicAvailability.Ready)
+                    paint()
+                }
+                gesture.stage == Stage.Tapping || gesture.stage == Stage.Dragging -> paint()
+                else -> {
+                    cancelGesture()
+                    dock()
+                }
+            }
         }
     }
 
@@ -198,7 +209,7 @@ internal class FloatingMicOverlay(
         }
         slop = ViewConfiguration.get(windowContext).scaledTouchSlop
         density = windowContext.resources.displayMetrics.density
-        frame = FloatingMicFrame(width, height, dp(28), dp(FloatingMicArt.GLOW_RADIUS), dp(8))
+        frame = FloatingMicFrame(width, height, dp(28), dp(FloatingMicArt.GLOW_RADIUS))
         frame.dockProgress = 1f
         frame.dockRight = settings.floatingRight.value
         frame.centerX = frame.targetX(frame.dockRight, expanded = false)
@@ -228,16 +239,18 @@ internal class FloatingMicOverlay(
                 // 无障碍点击没有对应的触摸序列。
                 if (gesture.stage == Stage.Docked) {
                     refresh()
-                    if (availability != MicAvailability.Ready) return@setOnClickListener
-                    gesture.down()
+                    if (availability == MicAvailability.Hidden) return@setOnClickListener
+                    gesture.down(availability)
                     gesture.up()
                 }
                 if (gesture.stage != Stage.Expanded) return@setOnClickListener
                 removeCallbacks(timeout)
-                engine.expandMic(true)
+                engine.expandMic(availability == MicAvailability.Ready)
                 slide(expanded = true)
                 paint()
                 postDelayed(timeout, FloatingMicGesture.IDLE_MS)
+                if (availability == MicAvailability.NeedsControl) InputChannel.ask()
+                unavailableMessage()?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
             }
             setOnTouchListener { _, event -> touch(event) }
         }
@@ -258,16 +271,7 @@ internal class FloatingMicOverlay(
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 refresh()
-                when (availability) {
-                    MicAvailability.Hidden, MicAvailability.Call, MicAvailability.MicBlocked -> return false
-                    MicAvailability.Standby, MicAvailability.NeedsControl -> {
-                        val standby = availability == MicAvailability.Standby
-                        if (!standby) InputChannel.ask()
-                        Toast.makeText(context, if (standby) R.string.float_standby else R.string.float_allow_control, Toast.LENGTH_SHORT).show()
-                        return false
-                    }
-                    MicAvailability.Ready -> Unit
-                }
+                if (availability == MicAvailability.Hidden) return false
                 view.removeCallbacks(timeout)
                 // 快速二次按下时直接完成展开，收音过程中不再移动触点。
                 if (gesture.stage == Stage.Expanded && animation?.isRunning == true) animation?.end() else cancelAnimation()
@@ -275,7 +279,7 @@ internal class FloatingMicOverlay(
                 downY = event.rawY
                 startX = frame.centerX
                 startY = frame.y
-                gesture.down()
+                gesture.down(availability)
                 if (gesture.stage == Stage.Docked) dock()
             }
             MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
@@ -380,6 +384,14 @@ internal class FloatingMicOverlay(
         windows.updateViewLayout(view, params)
     }
 
+    private fun unavailableMessage() = when (availability) {
+        MicAvailability.Call -> R.string.float_in_call
+        MicAvailability.MicBlocked -> R.string.float_mic_blocked
+        MicAvailability.Standby -> R.string.float_standby
+        MicAvailability.NeedsControl -> R.string.float_allow_control
+        MicAvailability.Hidden, MicAvailability.Ready -> null
+    }
+
     private fun paint() {
         val view = button ?: return
         val disabled = availability != MicAvailability.Ready
@@ -390,15 +402,10 @@ internal class FloatingMicOverlay(
             frame.live = live
             updateLayout()
         }
-        view.isEnabled = availability != MicAvailability.Call && availability != MicAvailability.MicBlocked
         view.contentDescription = context.getString(when {
-            availability == MicAvailability.Call -> R.string.float_in_call
-            availability == MicAvailability.MicBlocked -> R.string.float_mic_blocked
-            availability == MicAvailability.Standby -> R.string.float_standby
-            availability == MicAvailability.NeedsControl -> R.string.float_allow_control
+            !open -> R.string.float_expand
             live -> R.string.float_recording
-            open -> R.string.float_hold
-            else -> R.string.float_expand
+            else -> unavailableMessage() ?: R.string.float_hold
         })
     }
 }

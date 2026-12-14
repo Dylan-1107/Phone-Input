@@ -18,16 +18,34 @@ import kotlin.test.assertTrue
 class FloatingMicTest {
     @Test fun firstTapAndTimeoutNeverCapture() {
         val gesture = FloatingMicGesture({ error("误开麦") }, { error("多余松键") })
-        gesture.down()
+        gesture.down(MicAvailability.Ready)
         gesture.up()
         assertEquals(Stage.Expanded, gesture.stage)
         assertEquals(3000L, FloatingMicGesture.IDLE_MS)
         gesture.timeout()
         assertEquals(Stage.Docked, gesture.stage)
-        gesture.down()
+        gesture.down(MicAvailability.Ready)
         gesture.beginDrag(30f, 0f, 8, 1f)
         gesture.up()
         assertEquals(Stage.Docked, gesture.stage)
+    }
+
+    @Test fun unavailableMicStillExpandsButRequiresAFreshReadyPressToRecord() {
+        for (state in listOf(MicAvailability.NeedsControl, MicAvailability.Standby, MicAvailability.Call, MicAvailability.MicBlocked)) {
+            val keys = mutableListOf<Boolean>()
+            val gesture = FloatingMicGesture({ keys.add(true) }, { keys.add(false) })
+            gesture.down(state)
+            gesture.up(80)
+            assertEquals(Stage.Expanded, gesture.stage)
+            gesture.down(state)
+            gesture.up(90)
+            assertEquals(Stage.Expanded, gesture.stage)
+            assertTrue(keys.isEmpty())
+            gesture.down(MicAvailability.Ready)
+            assertEquals(Stage.Holding, gesture.stage)
+            gesture.cancel()
+            assertEquals(listOf(true, false), keys)
+        }
     }
 
     @Test fun tenDockedTapsSurviveJitterAndNeverCapture() {
@@ -35,7 +53,7 @@ class FloatingMicTest {
         val density = 488f / 160f
         for (i in 0 until 10) {
             val dx = (if (i % 2 == 0) 1 else -1) * (12f + i) * density
-            gesture.down()
+            gesture.down(MicAvailability.Ready)
             assertFalse(gesture.beginDrag(dx, 8f * density, 24, density))
             assertFalse(gesture.beginDrag(-dx, 0f, 24, density))
             gesture.up(39L + i * 40L)
@@ -48,22 +66,22 @@ class FloatingMicTest {
     @Test fun dockedTapUsesStrictDistanceAndDurationBounds() {
         val gesture = FloatingMicGesture({ error("贴边误开麦") }, { error("多余松键") })
         for (density in listOf(1f, 488f / 160f)) {
-            gesture.down()
+            gesture.down(MicAvailability.Ready)
             assertFalse(gesture.beginDrag(-23.99f * density, 0f, 8, density))
             gesture.up(399L)
             assertEquals(Stage.Expanded, gesture.stage)
             gesture.timeout()
-            gesture.down()
+            gesture.down(MicAvailability.Ready)
             gesture.up(400L)
             assertEquals(Stage.Docked, gesture.stage)
             for ((dx, dy) in listOf(0f to -24f, 17f to 17f)) {
-                gesture.down()
+                gesture.down(MicAvailability.Ready)
                 assertTrue(gesture.beginDrag(dx * density, dy * density, 8, density))
                 assertFalse(gesture.beginDrag(0f, 0f, 8, density))
                 gesture.up(150L)
                 assertEquals(Stage.Docked, gesture.stage)
             }
-            gesture.down()
+            gesture.down(MicAvailability.Ready)
             gesture.cancel()
             gesture.up(100L)
             assertEquals(Stage.Docked, gesture.stage)
@@ -77,9 +95,9 @@ class FloatingMicTest {
             true
         }
         val gesture = FloatingMicGesture(hold::begin, hold::end)
-        gesture.down()
+        gesture.down(MicAvailability.Ready)
         gesture.up()
-        gesture.down()
+        gesture.down(MicAvailability.Ready)
         val press = assertNotNull(hold.current)
         assertEquals(listOf(Keys.CTRL, Keys.META), events.map { it.code })
         assertFalse(hold.recording.value)
@@ -105,9 +123,9 @@ class FloatingMicTest {
             val calls = mutableListOf<Boolean>()
             val hold = MicHold { calls.add(it) }
             val gesture = FloatingMicGesture(hold::begin, hold::end)
-            gesture.down()
+            gesture.down(MicAvailability.Ready)
             gesture.up()
-            gesture.down()
+            gesture.down(MicAvailability.Ready)
             if (drag) gesture.beginDrag(0f, -10f, 8, 1f) else gesture.cancel()
             assertNull(hold.current)
             gesture.up()
@@ -162,15 +180,16 @@ class FloatingMicTest {
     }
 
     @Test fun dockedHitTargetIncludesTheWholeHalfCircleAndExtraSpaceOnBothSides() {
-        for ((screen, radius, gap) in listOf(Triple(361, 28, 8), Triple(1220, 85, 24))) {
-            val frame = FloatingMicFrame(screen, 800, radius, glowRadius = 88, dockGap = gap)
+        for ((screen, radius) in listOf(361 to 28, 1080 to 85, 1220 to 85)) {
+            val frame = FloatingMicFrame(screen, 800, radius, glowRadius = 88)
             for (right in listOf(false, true)) {
                 frame.dockRight = right
                 frame.centerX = frame.targetX(right, expanded = false)
                 assertTrue(frame.edgeHitTarget)
                 assertEquals(2 * radius, frame.width)
                 assertEquals(2 * radius, frame.height)
-                assertEquals(gap, if (right) screen - frame.left - frame.width else frame.left)
+                assertEquals(0, if (right) screen - frame.left - frame.width else frame.left)
+                assertEquals(if (right) screen else 0, frame.left + frame.localCenterX)
                 assertEquals(if (right) frame.width else 0, frame.localCenterX)
                 assertEquals(if (right) radius else 0, frame.artLeft)
                 assertEquals(if (right) 2 * radius else radius, frame.artRight)
@@ -239,10 +258,10 @@ class FloatingMicTest {
         val keys = mutableListOf<Boolean>()
         val hold = MicHold { keys.add(it) }
         val gesture = FloatingMicGesture(hold::begin, hold::end)
-        gesture.down()
+        gesture.down(MicAvailability.Ready)
         assertFalse(gesture.beginDrag(-8f, 8f, 8, 1f))
         gesture.up()
-        gesture.down()
+        gesture.down(MicAvailability.Ready)
         assertFalse(gesture.beginDrag(8f, -8f, 8, 1f))
         assertEquals(Stage.Holding, gesture.stage)
         assertEquals(listOf(true), keys)
@@ -260,13 +279,13 @@ class FloatingMicTest {
     @Test fun deniedPressAndStaleMovesCannotStartAnotherHold() {
         var starts = 0
         val gesture = FloatingMicGesture({ starts++; false }, { error("没有按下的键不应松开") })
-        gesture.down()
+        gesture.down(MicAvailability.Ready)
         gesture.up()
-        gesture.down()
+        gesture.down(MicAvailability.Ready)
         assertEquals(Stage.Docked, gesture.stage)
         assertFalse(gesture.beginDrag(20f, 0f, 8, 1f))
         gesture.up()
-        gesture.down()
+        gesture.down(MicAvailability.Ready)
         gesture.cancel()
         gesture.up()
         assertEquals(Stage.Docked, gesture.stage)

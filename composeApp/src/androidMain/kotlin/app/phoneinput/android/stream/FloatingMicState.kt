@@ -92,7 +92,6 @@ internal fun micAvailability(
 /** 光晕靠近屏幕边缘时只裁窗口，不推移球心，也不缩短可拖动范围。 */
 internal class FloatingMicFrame(
     val screenWidth: Int, private val screenHeight: Int, val radius: Int, private val glowRadius: Int,
-    private val dockGap: Int = radius * 2 / 7,
 ) {
     private val margin = radius * 6 / 28
     var dockProgress = 1f
@@ -120,7 +119,7 @@ internal class FloatingMicFrame(
     val artRight get() = (localCenterX + extent).coerceAtMost(width)
 
     fun targetX(right: Boolean, expanded: Boolean): Int {
-        val inset = if (expanded) (radius + 2 * margin).coerceAtMost(screenWidth / 2) else dockGap
+        val inset = if (expanded) (radius + 2 * margin).coerceAtMost(screenWidth / 2) else 0
         return if (right) screenWidth - inset else inset
     }
 }
@@ -132,10 +131,15 @@ internal class FloatingMicGesture(private val start: () -> Boolean, private val 
     var stage = Stage.Docked
         private set
 
-    fun down() {
+    fun down(availability: MicAvailability) {
         stage = when (stage) {
             Stage.Docked -> Stage.Tapping
-            Stage.Expanded -> if (start()) Stage.Holding else Stage.Docked
+            // 只在第二次按下的瞬间判断。按住期间收到授权也不能自动开麦。
+            Stage.Expanded -> when {
+                availability != MicAvailability.Ready -> Stage.Tapping
+                start() -> Stage.Holding
+                else -> Stage.Docked
+            }
             else -> return
         }
     }
