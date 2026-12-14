@@ -1,5 +1,7 @@
 package app.phoneinput.android.stream
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.AppOpsManager
@@ -149,7 +151,7 @@ internal class FloatingMicOverlay(
 
     private fun cancelGesture() {
         button?.removeCallbacks(timeout)
-        animation?.cancel()
+        cancelAnimation()
         gesture.cancel()
         engine.expandMic(false)
     }
@@ -159,6 +161,7 @@ internal class FloatingMicOverlay(
         if (gesture.stage == Stage.Docked) dock()
     }
     private var animation: ValueAnimator? = null
+    private var animationGeneration = 0
     private lateinit var params: LayoutParams
     private lateinit var frame: FloatingMicFrame
     private val easing = PathInterpolator(0.4f, 0f, 0.2f, 1f)
@@ -193,8 +196,10 @@ internal class FloatingMicOverlay(
             height = metrics.heightPixels
         }
         slop = ViewConfiguration.get(windowContext).scaledTouchSlop
-        frame = FloatingMicFrame(width, height, dp(28), dp(FloatingMicArt.GLOW_RADIUS))
-        frame.centerX = frame.targetX(settings.floatingRight.value, expanded = false)
+        frame = FloatingMicFrame(width, height, dp(28), dp(FloatingMicArt.GLOW_RADIUS), dp(8))
+        frame.dockProgress = 1f
+        frame.dockRight = settings.floatingRight.value
+        frame.centerX = frame.targetX(frame.dockRight, expanded = false)
         frame.y = (settings.floatingHeight.value * frame.maxY).roundToInt()
         params.alpha = dockAlpha
     }
@@ -261,7 +266,7 @@ internal class FloatingMicOverlay(
                 }
                 view.removeCallbacks(timeout)
                 // 快速二次按下时直接完成展开，收音过程中不再移动触点。
-                if (gesture.stage == Stage.Expanded && animation?.isRunning == true) animation?.end() else animation?.cancel()
+                if (gesture.stage == Stage.Expanded && animation?.isRunning == true) animation?.end() else cancelAnimation()
                 downX = event.rawX
                 downY = event.rawY
                 startX = frame.centerX
@@ -274,6 +279,7 @@ internal class FloatingMicOverlay(
                 val dx = event.rawX - downX
                 val dy = event.rawY - downY
                 if (gesture.beginDrag(dx, dy, slop)) {
+                    frame.dockProgress = 0f
                     params.alpha = openAlpha
                     paint()
                 }
@@ -306,27 +312,52 @@ internal class FloatingMicOverlay(
         slide(expanded = false)
     }
 
+    private fun cancelAnimation() {
+        animationGeneration++
+        val current = animation
+        animation = null
+        current?.cancel()
+    }
+
     private fun slide(expanded: Boolean) {
-        animation?.cancel()
+        cancelAnimation()
         val fromX = frame.centerX
         val toX = frame.targetX(settings.floatingRight.value, expanded)
         val fromAlpha = params.alpha
         val toAlpha = if (expanded) openAlpha else dockAlpha
-        if (!ValueAnimator.areAnimatorsEnabled() || (fromX == toX && fromAlpha == toAlpha)) {
+        val fromDockProgress = frame.dockProgress
+        val toDockProgress = if (expanded) 0f else 1f
+        frame.dockRight = settings.floatingRight.value
+        if (!ValueAnimator.areAnimatorsEnabled() ||
+            (fromX == toX && fromAlpha == toAlpha && fromDockProgress == toDockProgress)) {
             frame.centerX = toX
+            frame.dockProgress = toDockProgress
             params.alpha = toAlpha
             updateLayout()
             return
         }
+        val generation = animationGeneration
         animation = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = if (expanded) 220L else 140L
             interpolator = easing
             addUpdateListener {
                 val t = it.animatedFraction
                 frame.centerX = (fromX + (toX - fromX) * t).roundToInt()
+                frame.dockProgress = fromDockProgress + (toDockProgress - fromDockProgress) * t
                 params.alpha = fromAlpha + (toAlpha - fromAlpha) * t
                 updateLayout()
             }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (animationGeneration != generation) return
+                    this@FloatingMicOverlay.animation = null
+                    frame.centerX = toX
+                    frame.dockProgress = toDockProgress
+                    frame.dockRight = settings.floatingRight.value
+                    params.alpha = toAlpha
+                    updateLayout()
+                }
+            })
             start()
         }
     }

@@ -4,6 +4,7 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.Region
 import android.os.Build
 import android.os.SystemClock
@@ -25,6 +26,8 @@ internal open class FloatingMicView(context: Context) : View(context) {
     private val circle = Path()
     private val clip = Region()
     private val touches = Region()
+    private val gestureExclusion = Rect()
+    private val gestureExclusions = listOf(gestureExclusion)
 
     fun setState(disabled: Boolean, live: Boolean) {
         if (this.disabled == disabled && this.live == live) return
@@ -53,6 +56,17 @@ internal open class FloatingMicView(context: Context) : View(context) {
 
     /** 旧系统靠实际窗宽裁掉隐藏的一半，Android 13 起透明圆角和光晕也不拦截。 */
     private fun updateTouches() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val left = (cx - radius).coerceAtLeast(0)
+            val top = (cy - radius).coerceAtLeast(0)
+            val right = (cx + radius).coerceAtMost(visibleWidth)
+            val bottom = (cy + radius).coerceAtMost(visibleHeight)
+            if (gestureExclusion.left != left || gestureExclusion.top != top ||
+                gestureExclusion.right != right || gestureExclusion.bottom != bottom) {
+                gestureExclusion.set(left, top, right, bottom)
+                systemGestureExclusionRects = gestureExclusions
+            }
+        }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         circle.rewind()
         circle.addCircle(cx.toFloat(), cy.toFloat(), radius.toFloat(), Path.Direction.CW)

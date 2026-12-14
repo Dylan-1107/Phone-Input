@@ -124,20 +124,57 @@ class FloatingMicTest {
     @Test fun dockedWindowIsOnlyTheVisibleHalfOnEachSide() {
         val frame = FloatingMicFrame(361, 800, radius = 28, glowRadius = 88)
         for (right in listOf(false, true)) {
+            frame.dockRight = right
+            frame.dockProgress = 1f
             frame.centerX = frame.targetX(right, expanded = false)
             assertEquals(28, frame.width)
             assertEquals(56, frame.height)
-            assertEquals(if (right) 333 else 0, frame.left)
+            assertEquals(if (right) 325 else 8, frame.left)
             assertEquals(if (right) 28 else 0, frame.localCenterX)
+            frame.dockProgress = 0f
             frame.centerX += if (right) -11 else 11
-            assertEquals(39, frame.width)
-            assertEquals(if (right) 322 else 0, frame.left)
-            assertEquals(if (right) 28 else 11, frame.localCenterX)
+            assertEquals(47, frame.width)
+            assertEquals(if (right) 314 else 0, frame.left)
+            assertEquals(if (right) 28 else 19, frame.localCenterX)
+        }
+    }
+
+    @Test fun dockedHalfCircleKeepsEightDpClearanceOnBothSides() {
+        val frame = FloatingMicFrame(360, 800, radius = 28, glowRadius = 88)
+        for (right in listOf(false, true)) {
+            frame.dockProgress = 1f
+            frame.dockRight = right
+            frame.centerX = frame.targetX(right, expanded = false)
+            assertEquals(if (right) 352 else 8, frame.centerX)
+            assertEquals(28, frame.width)
+            assertEquals(56, frame.height)
+            assertEquals(if (right) 324 else 8, frame.left)
+            assertEquals(if (right) 28 else 0, frame.localCenterX)
+            assertEquals(if (right) 352 else 36, frame.left + frame.width)
+            assertEquals(8, if (right) 360 - frame.left - frame.width else frame.left)
+            frame.dockProgress = 0f
+            frame.centerX = frame.targetX(right, expanded = true)
+            assertEquals(56, frame.width)
+            assertEquals(28, frame.localCenterX)
+        }
+    }
+
+    @Test fun dockClipsTheHalfCircleContinuouslyDuringAnimation() {
+        val frame = FloatingMicFrame(360, 800, radius = 28, glowRadius = 88)
+        for (right in listOf(false, true)) {
+            frame.dockRight = right
+            frame.centerX = if (right) 260 else 100
+            frame.dockProgress = 0.5f
+            assertEquals(42, frame.width)
+            assertEquals(if (right) 28 else 14, frame.localCenterX)
+            frame.dockProgress = 1f
+            assertEquals(28, frame.width)
         }
     }
 
     @Test fun openingAndRecordingKeepTheWholeCircleOnScreenAndTheCenterStill() {
         val frame = FloatingMicFrame(360, 800, radius = 28, glowRadius = 88)
+        frame.dockProgress = 0f
         for (right in listOf(false, true)) for (y in listOf(0, frame.maxY / 2, frame.maxY)) {
             frame.centerX = frame.targetX(right, expanded = true)
             frame.y = y
@@ -161,6 +198,7 @@ class FloatingMicTest {
 
     @Test fun draggingOutsideTheDisplayCannotLoseTheHandle() {
         val frame = FloatingMicFrame(320, 640, radius = 28, glowRadius = 88)
+        frame.dockProgress = 0f
         frame.centerX = -80
         frame.y = 700
         assertEquals(0, frame.left)

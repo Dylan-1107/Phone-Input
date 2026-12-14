@@ -5,6 +5,7 @@ import app.phoneinput.protocol.Keys
 import app.phoneinput.protocol.Packet
 import app.phoneinput.protocol.PhoneInputProtocol
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** 每次按下独立标识。录音器冷启动期间松手又按下，旧录音器不能把首帧交给下一次。 */
@@ -89,8 +90,13 @@ internal fun micAvailability(
 }
 
 /** 光晕靠近屏幕边缘时只裁窗口，不推移球心，也不缩短可拖动范围。 */
-internal class FloatingMicFrame(val screenWidth: Int, private val screenHeight: Int, val radius: Int, private val glowRadius: Int) {
+internal class FloatingMicFrame(
+    val screenWidth: Int, private val screenHeight: Int, val radius: Int, private val glowRadius: Int,
+    private val dockGap: Int = radius * 2 / 7,
+) {
     private val margin = radius * 6 / 28
+    var dockProgress = 1f
+    var dockRight = true
     val maxY = (screenHeight - 2 * (radius + margin)).coerceAtLeast(0)
     var centerX = 0
         set(value) { field = value.coerceIn(0, screenWidth) }
@@ -100,15 +106,16 @@ internal class FloatingMicFrame(val screenWidth: Int, private val screenHeight: 
 
     private val extent get() = if (live) glowRadius else radius
     private val centerY get() = y + radius + margin
-    val left get() = (centerX - extent).coerceAtLeast(0)
+    private val halfClip get() = if (live) 0 else (radius * dockProgress).roundToInt()
+    val left get() = (centerX - extent + (if (dockRight) 0 else halfClip)).coerceAtLeast(0)
     val top get() = (centerY - extent).coerceAtLeast(0)
-    val width get() = (centerX + extent).coerceAtMost(screenWidth) - left
+    val width get() = (centerX + extent - (if (dockRight) halfClip else 0)).coerceAtMost(screenWidth) - left
     val height get() = (centerY + extent).coerceAtMost(screenHeight) - top
     val localCenterX get() = centerX - left
     val localCenterY get() = centerY - top
 
     fun targetX(right: Boolean, expanded: Boolean): Int {
-        val inset = if (expanded) (radius + 2 * margin).coerceAtMost(screenWidth / 2) else 0
+        val inset = if (expanded) (radius + 2 * margin).coerceAtMost(screenWidth / 2) else dockGap
         return if (right) screenWidth - inset else inset
     }
 }

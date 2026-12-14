@@ -101,7 +101,7 @@ class AppSettings private constructor(context: Context) {
     val keepScreenOn = BoolPref("keepScreenOn", false)
     val floatingMic = BoolPref("floatingMic", false)
     val floatingRight = BoolPref("floatingRight", true)
-    val floatingHeight = FloatPref("floatingHeight", 0.6f, 0f..1f)
+    val floatingHeight = FloatPref("floatingHeight", 0.35f, 0f..1f)
 
     /** Mic and speaker as they were when the last session ended ("Restore what was on"). */
     val micOn = BoolPref("micOn", true)
