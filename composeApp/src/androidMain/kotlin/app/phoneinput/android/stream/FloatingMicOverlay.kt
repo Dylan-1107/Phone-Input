@@ -173,12 +173,13 @@ internal class FloatingMicOverlay(
     }
     private val dockAlpha get() = minOf(openAlpha, if (availability == MicAvailability.Ready) 0.4f else 0.75f)
     private var slop = 0
+    private var density = 1f
     private var downX = 0f
     private var downY = 0f
     private var startX = 0
     private var startY = 0
 
-    private fun dp(value: Int) = (value * windowContext.resources.displayMetrics.density).roundToInt()
+    private fun dp(value: Int) = (value * density).roundToInt()
 
     @Suppress("DEPRECATION")
     private fun measure() {
@@ -196,6 +197,7 @@ internal class FloatingMicOverlay(
             height = metrics.heightPixels
         }
         slop = ViewConfiguration.get(windowContext).scaledTouchSlop
+        density = windowContext.resources.displayMetrics.density
         frame = FloatingMicFrame(width, height, dp(28), dp(FloatingMicArt.GLOW_RADIUS), dp(8))
         frame.dockProgress = 1f
         frame.dockRight = settings.floatingRight.value
@@ -223,13 +225,15 @@ internal class FloatingMicOverlay(
             }
         }.apply {
             setOnClickListener {
-                if (gesture.stage != Stage.Tapping && gesture.stage != Stage.Docked) return@setOnClickListener
+                // 无障碍点击没有对应的触摸序列。
                 if (gesture.stage == Stage.Docked) {
                     refresh()
                     if (availability != MicAvailability.Ready) return@setOnClickListener
                     gesture.down()
+                    gesture.up()
                 }
-                gesture.up()
+                if (gesture.stage != Stage.Expanded) return@setOnClickListener
+                removeCallbacks(timeout)
                 engine.expandMic(true)
                 slide(expanded = true)
                 paint()
@@ -278,7 +282,7 @@ internal class FloatingMicOverlay(
                 if (gesture.stage == Stage.Docked) return true
                 val dx = event.rawX - downX
                 val dy = event.rawY - downY
-                if (gesture.beginDrag(dx, dy, slop)) {
+                if (gesture.beginDrag(dx, dy, slop, density)) {
                     frame.dockProgress = 0f
                     params.alpha = openAlpha
                     paint()
@@ -289,12 +293,12 @@ internal class FloatingMicOverlay(
                     updateLayout()
                 }
                 if (event.actionMasked == MotionEvent.ACTION_MOVE) return true
-                if (gesture.stage == Stage.Tapping) return view.performClick()
                 if (gesture.stage == Stage.Dragging) {
                     settings.floatingRight.set(FloatingMicGesture.dockRight(frame.centerX, frame.screenWidth))
                     settings.floatingHeight.set(FloatingMicGesture.fraction(frame.y, frame.maxY))
                 }
-                gesture.up()
+                gesture.up(event.eventTime - event.downTime)
+                if (gesture.stage == Stage.Expanded) return view.performClick()
                 dock()
             }
             MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> {

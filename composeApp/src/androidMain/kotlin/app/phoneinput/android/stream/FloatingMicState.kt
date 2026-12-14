@@ -106,13 +106,18 @@ internal class FloatingMicFrame(
 
     private val extent get() = if (live) glowRadius else radius
     private val centerY get() = y + radius + margin
-    private val halfClip get() = if (live) 0 else (radius * dockProgress).roundToInt()
-    val left get() = (centerX - extent + (if (dockRight) 0 else halfClip)).coerceAtLeast(0)
+    // 贴边时窗口向屏内平移一个半径，球心落在窗口外沿。只裁掉半个球，保留整块热区。
+    val edgeHitTarget get() = !live && dockProgress > 0f
+    private val windowCenterX get() = if (live) centerX else
+        centerX + ((if (dockRight) -radius else radius) * dockProgress).roundToInt()
+    val left get() = (windowCenterX - extent).coerceAtLeast(0)
     val top get() = (centerY - extent).coerceAtLeast(0)
-    val width get() = (centerX + extent - (if (dockRight) halfClip else 0)).coerceAtMost(screenWidth) - left
+    val width get() = (windowCenterX + extent).coerceAtMost(screenWidth) - left
     val height get() = (centerY + extent).coerceAtMost(screenHeight) - top
     val localCenterX get() = centerX - left
     val localCenterY get() = centerY - top
+    val artLeft get() = (localCenterX - extent).coerceAtLeast(0)
+    val artRight get() = (localCenterX + extent).coerceAtMost(width)
 
     fun targetX(right: Boolean, expanded: Boolean): Int {
         val inset = if (expanded) (radius + 2 * margin).coerceAtMost(screenWidth / 2) else dockGap
@@ -135,17 +140,25 @@ internal class FloatingMicGesture(private val start: () -> Boolean, private val 
         }
     }
 
-    /** 只在第一次越过系统拖动阈值时切换，按住收音中拖动要先松键。 */
-    fun beginDrag(dx: Float, dy: Float, slop: Int): Boolean {
-        if (stage != Stage.Tapping && stage != Stage.Holding) return false
-        if (abs(dx) <= slop && abs(dy) <= slop) return false
-        if (stage == Stage.Holding) stop()
+    /** 贴边容许手指抖动，收音中仍按系统阈值立即松键。 */
+    fun beginDrag(dx: Float, dy: Float, slop: Int, density: Float): Boolean {
+        when (stage) {
+            Stage.Tapping -> {
+                val distance = 24f * density
+                if (dx * dx + dy * dy < distance * distance) return false
+            }
+            Stage.Holding -> {
+                if (abs(dx) <= slop && abs(dy) <= slop) return false
+                stop()
+            }
+            else -> return false
+        }
         stage = Stage.Dragging
         return true
     }
 
-    fun up() {
-        if (stage == Stage.Tapping) stage = Stage.Expanded else cancel()
+    fun up(durationMs: Long = 0L) {
+        if (stage == Stage.Tapping && durationMs < TAP_MAX_MS) stage = Stage.Expanded else cancel()
     }
 
     fun cancel() {
@@ -159,6 +172,7 @@ internal class FloatingMicGesture(private val start: () -> Boolean, private val 
 
     companion object {
         const val IDLE_MS = 3_000L
+        const val TAP_MAX_MS = 400L
         fun dockRight(x: Int, maxX: Int) = x >= maxX / 2f
         fun fraction(y: Int, maxY: Int) = y.coerceIn(0, maxY).toFloat() / maxY.coerceAtLeast(1)
     }

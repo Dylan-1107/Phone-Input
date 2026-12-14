@@ -25,9 +25,49 @@ class FloatingMicTest {
         gesture.timeout()
         assertEquals(Stage.Docked, gesture.stage)
         gesture.down()
-        gesture.beginDrag(12f, 0f, 8)
+        gesture.beginDrag(30f, 0f, 8, 1f)
         gesture.up()
         assertEquals(Stage.Docked, gesture.stage)
+    }
+
+    @Test fun tenDockedTapsSurviveJitterAndNeverCapture() {
+        val gesture = FloatingMicGesture({ error("点按误开麦") }, { error("多余松键") })
+        val density = 488f / 160f
+        for (i in 0 until 10) {
+            val dx = (if (i % 2 == 0) 1 else -1) * (12f + i) * density
+            gesture.down()
+            assertFalse(gesture.beginDrag(dx, 8f * density, 24, density))
+            assertFalse(gesture.beginDrag(-dx, 0f, 24, density))
+            gesture.up(39L + i * 40L)
+            assertEquals(Stage.Expanded, gesture.stage)
+            gesture.timeout()
+            assertEquals(Stage.Docked, gesture.stage)
+        }
+    }
+
+    @Test fun dockedTapUsesStrictDistanceAndDurationBounds() {
+        val gesture = FloatingMicGesture({ error("贴边误开麦") }, { error("多余松键") })
+        for (density in listOf(1f, 488f / 160f)) {
+            gesture.down()
+            assertFalse(gesture.beginDrag(-23.99f * density, 0f, 8, density))
+            gesture.up(399L)
+            assertEquals(Stage.Expanded, gesture.stage)
+            gesture.timeout()
+            gesture.down()
+            gesture.up(400L)
+            assertEquals(Stage.Docked, gesture.stage)
+            for ((dx, dy) in listOf(0f to -24f, 17f to 17f)) {
+                gesture.down()
+                assertTrue(gesture.beginDrag(dx * density, dy * density, 8, density))
+                assertFalse(gesture.beginDrag(0f, 0f, 8, density))
+                gesture.up(150L)
+                assertEquals(Stage.Docked, gesture.stage)
+            }
+            gesture.down()
+            gesture.cancel()
+            gesture.up(100L)
+            assertEquals(Stage.Docked, gesture.stage)
+        }
     }
 
     @Test fun pressAndReleaseSendOrderedHeldKeysAndStopOnce() {
@@ -68,7 +108,7 @@ class FloatingMicTest {
             gesture.down()
             gesture.up()
             gesture.down()
-            if (drag) gesture.beginDrag(0f, -10f, 8) else gesture.cancel()
+            if (drag) gesture.beginDrag(0f, -10f, 8, 1f) else gesture.cancel()
             assertNull(hold.current)
             gesture.up()
             assertEquals(listOf(true, false), calls)
@@ -121,54 +161,36 @@ class FloatingMicTest {
         }
     }
 
-    @Test fun dockedWindowIsOnlyTheVisibleHalfOnEachSide() {
-        val frame = FloatingMicFrame(361, 800, radius = 28, glowRadius = 88)
-        for (right in listOf(false, true)) {
-            frame.dockRight = right
-            frame.dockProgress = 1f
-            frame.centerX = frame.targetX(right, expanded = false)
-            assertEquals(28, frame.width)
-            assertEquals(56, frame.height)
-            assertEquals(if (right) 325 else 8, frame.left)
-            assertEquals(if (right) 28 else 0, frame.localCenterX)
-            frame.dockProgress = 0f
-            frame.centerX += if (right) -11 else 11
-            assertEquals(47, frame.width)
-            assertEquals(if (right) 314 else 0, frame.left)
-            assertEquals(if (right) 28 else 19, frame.localCenterX)
+    @Test fun dockedHitTargetIncludesTheWholeHalfCircleAndExtraSpaceOnBothSides() {
+        for ((screen, radius, gap) in listOf(Triple(361, 28, 8), Triple(1220, 85, 24))) {
+            val frame = FloatingMicFrame(screen, 800, radius, glowRadius = 88, dockGap = gap)
+            for (right in listOf(false, true)) {
+                frame.dockRight = right
+                frame.centerX = frame.targetX(right, expanded = false)
+                assertTrue(frame.edgeHitTarget)
+                assertEquals(2 * radius, frame.width)
+                assertEquals(2 * radius, frame.height)
+                assertEquals(gap, if (right) screen - frame.left - frame.width else frame.left)
+                assertEquals(if (right) frame.width else 0, frame.localCenterX)
+                assertEquals(if (right) radius else 0, frame.artLeft)
+                assertEquals(if (right) 2 * radius else radius, frame.artRight)
+                assertEquals(radius, frame.artRight - frame.artLeft)
+            }
         }
     }
 
-    @Test fun dockedHalfCircleKeepsEightDpClearanceOnBothSides() {
-        val frame = FloatingMicFrame(360, 800, radius = 28, glowRadius = 88)
-        for (right in listOf(false, true)) {
-            frame.dockProgress = 1f
-            frame.dockRight = right
-            frame.centerX = frame.targetX(right, expanded = false)
-            assertEquals(if (right) 352 else 8, frame.centerX)
-            assertEquals(28, frame.width)
-            assertEquals(56, frame.height)
-            assertEquals(if (right) 324 else 8, frame.left)
-            assertEquals(if (right) 28 else 0, frame.localCenterX)
-            assertEquals(if (right) 352 else 36, frame.left + frame.width)
-            assertEquals(8, if (right) 360 - frame.left - frame.width else frame.left)
-            frame.dockProgress = 0f
-            frame.centerX = frame.targetX(right, expanded = true)
-            assertEquals(56, frame.width)
-            assertEquals(28, frame.localCenterX)
-        }
-    }
-
-    @Test fun dockClipsTheHalfCircleContinuouslyDuringAnimation() {
+    @Test fun dockClipsOnlyTheArtContinuouslyDuringAnimation() {
         val frame = FloatingMicFrame(360, 800, radius = 28, glowRadius = 88)
         for (right in listOf(false, true)) {
             frame.dockRight = right
-            frame.centerX = if (right) 260 else 100
-            frame.dockProgress = 0.5f
-            assertEquals(42, frame.width)
-            assertEquals(if (right) 28 else 14, frame.localCenterX)
-            frame.dockProgress = 1f
-            assertEquals(28, frame.width)
+            for (step in 0..28) {
+                frame.centerX = if (right) 260 else 100
+                frame.dockProgress = step / 28f
+                assertEquals(56, frame.width)
+                assertEquals(step > 0, frame.edgeHitTarget)
+                assertEquals(56 - step, frame.artRight - frame.artLeft)
+                assertEquals(if (right) 28 + step else 28 - step, frame.localCenterX)
+            }
         }
     }
 
@@ -218,17 +240,17 @@ class FloatingMicTest {
         val hold = MicHold { keys.add(it) }
         val gesture = FloatingMicGesture(hold::begin, hold::end)
         gesture.down()
-        assertFalse(gesture.beginDrag(-8f, 8f, 8))
+        assertFalse(gesture.beginDrag(-8f, 8f, 8, 1f))
         gesture.up()
         gesture.down()
-        assertFalse(gesture.beginDrag(8f, -8f, 8))
+        assertFalse(gesture.beginDrag(8f, -8f, 8, 1f))
         assertEquals(Stage.Holding, gesture.stage)
         assertEquals(listOf(true), keys)
-        assertTrue(gesture.beginDrag(-8.1f, 0f, 8))
+        assertTrue(gesture.beginDrag(-8.1f, 0f, 8, 1f))
         assertEquals(listOf(true, false), keys)
         gesture.timeout()
         assertEquals(Stage.Dragging, gesture.stage)
-        assertFalse(gesture.beginDrag(0f, 30f, 8))
+        assertFalse(gesture.beginDrag(0f, 30f, 8, 1f))
         gesture.cancel()
         gesture.up()
         assertEquals(Stage.Docked, gesture.stage)
@@ -242,7 +264,7 @@ class FloatingMicTest {
         gesture.up()
         gesture.down()
         assertEquals(Stage.Docked, gesture.stage)
-        assertFalse(gesture.beginDrag(20f, 0f, 8))
+        assertFalse(gesture.beginDrag(20f, 0f, 8, 1f))
         gesture.up()
         gesture.down()
         gesture.cancel()
