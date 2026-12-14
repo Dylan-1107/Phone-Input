@@ -23,8 +23,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Tray
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPosition
+import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.application
-import androidx.compose.ui.window.rememberWindowState
+import app.phoneinput.desktop.net.HostInfo
 import app.phoneinput.desktop.ui.DesktopRoot
 import app.phoneinput.desktop.ui.PhoneWindow
 import app.phoneinput.desktop.ui.SharingBar
@@ -34,12 +35,14 @@ import app.phoneinput.desktop.ui.WindowChrome
 import app.phoneinput.desktop.ui.WindowFrame
 import app.phoneinput.desktop.win.Autostart
 import app.phoneinput.desktop.win.StorePackage
+import app.phoneinput.protocol.HostOs
 import app.phoneinput.ui.icons.PmIcons
 import app.phoneinput.update.UpdateState
 import app.phoneinput.ui.theme.PhoneInputTheme
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.compose.resources.getString
 import java.awt.Dimension
+import java.awt.Frame
 import java.awt.SystemTray
 import javax.swing.JOptionPane
 import kotlin.system.exitProcess
@@ -63,22 +66,37 @@ fun main(args: Array<String>) {
 
 private val digitKeys = listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine)
 
+internal class MainWindowState(startInTray: Boolean, val hasTray: Boolean, windows: Boolean) {
+    val state = WindowState(width = 1120.dp, height = 740.dp, position = WindowPosition(Alignment.Center))
+    var visible by mutableStateOf(!startInTray || !hasTray)
+        private set
+    var frame: Frame? = null
+    val closeToTray = windows && hasTray
+
+    fun close(quit: () -> Unit) {
+        if (closeToTray) hide() else quit()
+    }
+
+    fun hide() { visible = false }
+
+    fun open() {
+        state.isMinimized = false
+        visible = true
+        // 已显示但被遮挡时，单改 visible 不会把窗口带到前面。
+        frame?.toFront()
+    }
+}
+
 private fun runApp(controller: DesktopController, startInTray: Boolean) = application {
     DisposableEffect(Unit) { onDispose { controller.close() } }
 
     val state by controller.state.collectAsState()
-    val traySupported = remember { SystemTray.isSupported() }
-    // Started at sign-in: stay in the tray until the user opens the window.
-    var windowVisible by remember { mutableStateOf(!(startInTray && traySupported)) }
+    val main = remember { MainWindowState(startInTray, SystemTray.isSupported(), HostInfo.os == HostOs.Windows) }
     val appIcon = rememberVectorPainter(PmIcons.AppMark)
-    val windowState = rememberWindowState(width = 1120.dp, height = 740.dp, position = WindowPosition(Alignment.Center))
+    val quit = this::exitApplication
+    val closeWindow = { main.close(quit) }
 
-    val quit = {
-        controller.close()
-        exitApplication()
-    }
-
-    if (traySupported) {
+    if (main.hasTray) {
         val active = state.active
         Tray(
             icon = appIcon,
@@ -88,7 +106,7 @@ private fun runApp(controller: DesktopController, startInTray: Boolean) = applic
                 state.connected.any { it.control == app.phoneinput.protocol.InputAccess.Allowed } -> stringResource(Res.string.tray_controlling, active.name)
                 else -> stringResource(Res.string.tray_live, active.name)
             },
-            onAction = { windowVisible = true },
+            onAction = main::open,
             menu = {
                 // Quick device switching straight from the tray.
                 state.connected.forEach { d ->
@@ -103,7 +121,7 @@ private fun runApp(controller: DesktopController, startInTray: Boolean) = applic
                     Item(stringResource(Res.string.tray_stop_share, sh.phoneName), onClick = { controller.stopShare(sh.id) })
                 }
                 Item(if (state.muted) stringResource(Res.string.common_unmute) else stringResource(Res.string.common_mute), onClick = { controller.setMuted(!state.muted) })
-                Item(stringResource(Res.string.tray_show), onClick = { windowVisible = true })
+                Item(stringResource(Res.string.tray_show), onClick = main::open)
                 if (state.update !is UpdateState.Disabled) {
                     CheckboxItem(stringResource(Res.string.common_auto_update), checked = state.autoUpdate, onCheckedChange = controller::setAutoUpdate)
                 } else if (StorePackage.isPackaged) {
@@ -124,11 +142,11 @@ private fun runApp(controller: DesktopController, startInTray: Boolean) = applic
     SharingBar(state, controller)
 
     Window(
-        onCloseRequest = quit,
-        visible = windowVisible,
+        onCloseRequest = closeWindow,
+        visible = main.visible,
         title = "PhoneInput",
         icon = appIcon,
-        state = windowState,
+        state = main.state,
         undecorated = true,
         onKeyEvent = { e ->
             if (e.type != KeyEventType.KeyDown || !e.isCtrlPressed) return@Window false
@@ -150,13 +168,17 @@ private fun runApp(controller: DesktopController, startInTray: Boolean) = applic
             }
         },
     ) {
-        window.minimumSize = Dimension(640, 520)
+        DisposableEffect(window) {
+            window.minimumSize = Dimension(640, 520)
+            main.frame = window
+            onDispose { main.frame = null }
+        }
         val chrome = remember { WindowChrome(this) }
         PhoneInputTheme {
             WindowFrame(
                 chrome = chrome,
-                onHideToTray = if (traySupported) ({ windowVisible = false }) else null,
-                onClose = quit,
+                onHideToTray = if (main.hasTray && !main.closeToTray) main::hide else null,
+                onClose = closeWindow,
                 titleContent = {
                     Icon(PmIcons.AppMark, contentDescription = null, tint = Color.Unspecified, modifier = Modifier.size(22.dp))
                     TitleText("PhoneInput")

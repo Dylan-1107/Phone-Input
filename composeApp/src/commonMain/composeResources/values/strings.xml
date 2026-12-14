@@ -650,9 +650,10 @@
     <string name="tray_muted">PhoneInput: %1$s (muted)</string>
     <string name="tray_quit">Quit</string>
     <string name="tray_running">PhoneInput is already running. Look for its icon in the system tray.\n\nIf it isn't there, another program is using ports 5823–5825.</string>
-    <string name="tray_show">Show PhoneInput</string>
+    <string name="tray_show">Open main window</string>
     <string name="tray_start">Start with Windows</string>
-    <string name="tray_start_settings">Start with Windows…</string>
+    <string name="tray_start_failed">Couldn't change the startup setting. Try again.</string>
+    <string name="tray_start_settings">Open Windows startup settings…</string>
     <string name="tray_stop_control">Stop %1$s controlling the mouse</string>
     <string name="tray_stop_share">Stop sharing this screen with %1$s</string>
     <string name="tray_waiting">PhoneInput: waiting for a device</string>

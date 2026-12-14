@@ -650,9 +650,10 @@
     <string name="tray_muted">PhoneInput：%1$s（已静音）</string>
     <string name="tray_quit">退出</string>
     <string name="tray_running">PhoneInput 已在运行，请查看系统托盘中的图标。\n\n如果没有图标，可能有其他程序占用了 5823–5825 端口。</string>
-    <string name="tray_show">显示 PhoneInput</string>
-    <string name="tray_start">登录 Windows 时启动</string>
-    <string name="tray_start_settings">登录 Windows 时启动…</string>
+    <string name="tray_show">打开主窗口</string>
+    <string name="tray_start">开机自启</string>
+    <string name="tray_start_failed">未能更改开机自启设置，请重试。</string>
+    <string name="tray_start_settings">打开 Windows 启动设置…</string>
     <string name="tray_stop_control">停止让 %1$s 控制鼠标</string>
     <string name="tray_stop_share">停止向 %1$s 共享屏幕</string>
     <string name="tray_waiting">PhoneInput：等待设备连接</string>

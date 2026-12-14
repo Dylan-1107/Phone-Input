@@ -58,7 +58,7 @@ Get the latest build from [Releases](https://github.com/Dr-At0mic/Phone-Input/re
 | Linux (Debian / Ubuntu) — beta | `phoneinput_<version>_amd64.deb` |
 | Linux (Fedora / openSUSE) — beta | `phoneinput-<version>.x86_64.rpm` |
 
-Windows: the installer adds PhoneInput to the Start Menu and the desktop. To start it automatically when you sign in, tick **Start with Windows** in its tray menu.
+Windows: the installer adds PhoneInput to the Start Menu and the desktop. Turn on **Settings → Start with Windows** in the sidebar or tray menu to start in the system tray at sign-in (off by default). Closing the main window keeps PhoneInput running in the tray. Double-click the icon or choose **Open main window** to bring it back. Choose **Quit** from the tray menu to exit.
 
 Linux support is **beta**: it has not yet been tested end to end on real hardware, so please report any issues. macOS and iOS are planned.
 

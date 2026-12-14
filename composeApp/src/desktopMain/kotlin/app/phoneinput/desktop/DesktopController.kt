@@ -84,6 +84,7 @@ data class DesktopState(
     val autoUpdate: Boolean = true,
     /** Installed Windows builds only: a sign-in entry starts PhoneInput hidden in the tray. */
     val startWithWindows: Boolean = false,
+    val startupChangeFailed: Boolean = false,
     /** The user chose "Later" for this version; the banner stays hidden until a newer one appears. */
     val dismissedUpdate: AppVersion? = null,
     /** Linux: running the command that gives PhoneInput access to /dev/uinput. */
@@ -359,7 +360,8 @@ class DesktopController : AutoCloseable {
     }
 
     fun setStartWithWindows(on: Boolean) {
-        if (Autostart.setEnabled(on)) _state.update { it.copy(startWithWindows = on) }
+        val success = Autostart.setEnabled(on)
+        _state.update { it.copy(startWithWindows = if (success) on else it.startWithWindows, startupChangeFailed = !success) }
     }
 
     fun setMuted(muted: Boolean) = _state.update { it.copy(muted = muted) }

@@ -63,6 +63,7 @@ import app.phoneinput.ui.components.UpdateBanner
 import app.phoneinput.ui.components.summary
 import app.phoneinput.update.UpdateState
 import app.phoneinput.desktop.net.StreamServer
+import app.phoneinput.desktop.win.Autostart
 import app.phoneinput.desktop.win.StorePackage
 import app.phoneinput.protocol.PhoneInputProtocol
 import app.phoneinput.ui.components.AccentButton
@@ -190,7 +191,29 @@ private fun Sidebar(state: DesktopState, controller: DesktopController, onShowQr
             }
             TrustedViewers(state.trustedViewers, controller::forgetViewer)
         }
+        if (Autostart.supported || StorePackage.isPackaged) {
+            StartupSettings(state.startWithWindows, state.startupChangeFailed, controller::setStartWithWindows)
+        }
         ThisComputer(state, controller, onShowQr)
+    }
+}
+
+@Composable
+internal fun StartupSettings(checked: Boolean, failed: Boolean, onChange: (Boolean) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp)) {
+        SectionLabel(stringResource(Res.string.common_settings))
+        if (StorePackage.isPackaged) {
+            TextLink(stringResource(Res.string.tray_start_settings), StorePackage::openStartupSettings)
+        } else {
+            SwitchRow(
+                title = stringResource(Res.string.tray_start),
+                checked = checked,
+                onCheckedChange = onChange,
+                minHeight = 44.dp,
+                padding = PaddingValues(0.dp),
+            )
+            if (failed) Text(stringResource(Res.string.tray_start_failed), color = PmColors.Warn, fontSize = 12.sp)
+        }
     }
 }
 

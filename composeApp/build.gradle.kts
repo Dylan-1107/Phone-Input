@@ -1,4 +1,6 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask
+import java.util.zip.ZipFile
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -154,6 +156,51 @@ android {
 
 tasks.withType<Test>().configureEach {
     systemProperty("phoneinput.log", "console")
+}
+
+// Compose 打包时会清空自己的 --resource-dir。复用其应用镜像和 WiX，只替换 Windows 安装包生成步骤。
+if (nativePlatform.startsWith("windows")) {
+    tasks.withType<AbstractJPackageTask>().configureEach {
+        if (targetFormat != TargetFormat.Msi && targetFormat != TargetFormat.Exe) return@configureEach
+        val image = tasks.named<AbstractJPackageTask>(if (name.startsWith("packageRelease")) "createReleaseDistributable" else "createDistributable")
+        appImage.set(image.flatMap { it.destinationDir })
+        val jpackageModule = javaHome.map { File(it, "jmods/jdk.jpackage.jmod") }
+        inputs.file(jpackageModule)
+        actions.clear()
+        doLast {
+            // 从打包所用 JDK 提取模板，保留各版本自己的升级逻辑。
+            val template = ZipFile(jpackageModule.get()).use { zip ->
+                val entry = zip.getEntry("classes/jdk/jpackage/internal/resources/main.wxs")
+                zip.getInputStream(entry).bufferedReader().use { it.readText() }
+            }
+            val sequence = "<InstallExecuteSequence>"
+            check(sequence in template) { "当前 JDK 的 WiX 模板缺少 $sequence" }
+            val cleanup = """
+                <CustomAction Id="RemovePhoneInputStartup" Directory="TARGETDIR" Execute="deferred" Impersonate="yes" Return="ignore"
+                    ExeCommand="&quot;[System64Folder]reg.exe&quot; delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v PhoneInput /f" />
+                $sequence
+                  <Custom Action="RemovePhoneInputStartup" Before="RemoveFiles">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+            """.trimIndent()
+            temporaryDir.mkdirs()
+            temporaryDir.resolve("main.wxs").writeText(template.replace(sequence, cleanup))
+            val app = packageName.get()
+            val type = targetFormat.name.lowercase()
+            val output = destinationDir.get().asFile
+            val process = ProcessBuilder(
+                File(javaHome.get(), "bin/jpackage.exe").path, "--type", type, "--dest", output.path,
+                "--app-image", appImage.get().dir(app).asFile.path, "--resource-dir", temporaryDir.path,
+                "--name", app, "--app-version", packageVersion.get(), "--vendor", packageVendor.get(),
+                "--description", packageDescription.get(), "--license-file", licenseFile.get().asFile.path,
+                "--win-dir-chooser", "--win-shortcut", "--win-menu", "--win-menu-group", winMenuGroup.get(),
+                "--win-upgrade-uuid", winUpgradeUuid.get(),
+            )
+            process.environment()["PATH"] = "${wixToolsetDir.get().asFile};${System.getenv("PATH")}"
+            val installer = process.redirectErrorStream(true).start()
+            val log = installer.inputStream.bufferedReader().use { it.readText() }
+            check(installer.waitFor() == 0) { "生成 $type 安装包失败\n$log" }
+            logger.lifecycle("安装包输出到 $output")
+        }
+    }
 }
 
 compose.desktop {
