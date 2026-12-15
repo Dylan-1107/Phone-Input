@@ -40,6 +40,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -64,19 +65,40 @@ internal class FloatingMicOverlay(
     private val windows by lazy { windowContext.getSystemService(WindowManager::class.java) }
     private var button: FloatingMicView? = null
     private var availability = MicAvailability.Hidden
-    private val gesture = FloatingMicGesture(engine::pressMic, engine::releaseMic)
+    private val gesture = FloatingMicGesture(
+        { engine.pressMic(MicOwner.Floating) }, { engine.releaseMic(MicOwner.Floating) },
+    )
     private val screen = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == Intent.ACTION_SCREEN_OFF) hide() else refresh()
+            if (intent.action == Intent.ACTION_SCREEN_OFF) {
+                releasePageMic()
+                hide()
+            } else refresh()
         }
     }
     private val permission = AppOpsManager.OnOpChangedListener { _, _ -> scope.launch { refresh() } }
 
     init {
+        StreamController.micOverlay = this
         scope.launch {
             settings.floatingMic.state.collectLatest { enabled ->
                 if (!enabled) return@collectLatest
                 StreamController.setMicOn(false)
+                ops.startWatchingMode(AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, context.packageName, permission)
+                try {
+                    refresh()
+                    engine.recording.collect { paint() }
+                } finally {
+                    hide()
+                    ops.stopWatchingMode(permission)
+                }
+            }
+        }
+        // 两个入口共用控制授权与系统状态监听。切换其中一个不重置另一个的手势。
+        scope.launch {
+            val page = StreamController.state.map { it.pageActive }.distinctUntilChanged()
+            settings.floatingMic.state.combine(page) { floating, active -> floating || active }.distinctUntilChanged().collectLatest { enabled ->
+                if (!enabled) return@collectLatest
                 InputChannel.want(true)
                 ContextCompat.registerReceiver(context, screen, IntentFilter().apply {
                     addAction(Intent.ACTION_SCREEN_OFF)
@@ -84,14 +106,12 @@ internal class FloatingMicOverlay(
                     addAction(Intent.ACTION_USER_PRESENT)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) addAction(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED)
                 }, ContextCompat.RECEIVER_NOT_EXPORTED)
-                ops.startWatchingMode(AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, context.packageName, permission)
                 try {
                     coroutineScope {
                         launch { StreamController.uiVisible.collect { refresh() } }
                         launch {
                             StreamController.state.map { it.link to it.inputAccess }.distinctUntilChanged().collect { refresh() }
                         }
-                        launch { engine.recording.collect { paint() } }
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                             val listener = AudioManager.OnModeChangedListener { refresh() }
                             audio.addOnModeChangedListener(context.mainExecutor, listener)
@@ -104,13 +124,11 @@ internal class FloatingMicOverlay(
                             // 旧版系统没有音频模式回调，按下时还会同步复查。
                             while (true) {
                                 delay(400)
-                                if (button != null) refresh()
+                                if (button != null || engine.pageHeld) refresh()
                             }
                         }
                     }
                 } finally {
-                    hide()
-                    ops.stopWatchingMode(permission)
                     context.unregisterReceiver(screen)
                     InputChannel.want(false)
                 }
@@ -119,22 +137,34 @@ internal class FloatingMicOverlay(
     }
 
     override fun close() {
+        if (StreamController.micOverlay === this) StreamController.micOverlay = null
+        releasePageMic()
         hide()
         scope.cancel()
         velocity.recycle()
     }
 
-    private fun refresh() {
+    private fun availabilityFor(owner: MicOwner): MicAvailability {
         val stream = StreamController.state.value
-        val next = micAvailability(
-            stream.link, stream.inputAccess, StreamController.uiVisible.value,
-            power.isInteractive && !keyguard.isKeyguardLocked,
-            settings.floatingMic.value && Settings.canDrawOverlays(context),
-            audio.mode != AudioManager.MODE_NORMAL,
-            audio.isMicrophoneMute,
+        val foreground = StreamController.uiVisible.value
+        val enabled = if (owner == MicOwner.Page) stream.pageActive else settings.floatingMic.value
+        if (!owner.visible(foreground, enabled)) return MicAvailability.Hidden
+        if (owner == MicOwner.Floating && !Settings.canDrawOverlays(context)) return MicAvailability.Hidden
+        return micAvailability(
+            stream.link, stream.inputAccess, power.isInteractive && !keyguard.isKeyguardLocked,
+            audio.mode != AudioManager.MODE_NORMAL, audio.isMicrophoneMute,
         )
+    }
+
+    fun pressPageMic(): Boolean = availabilityFor(MicOwner.Page) == MicAvailability.Ready && engine.pressMic(MicOwner.Page)
+
+    fun releasePageMic() = engine.releaseMic(MicOwner.Page)
+
+    private fun refresh() {
+        if (engine.pageHeld && availabilityFor(MicOwner.Page) != MicAvailability.Ready) releasePageMic()
+        val next = availabilityFor(MicOwner.Floating)
         if (next == MicAvailability.Hidden) {
-            hide()
+            if (availability != MicAvailability.Hidden) hide()
         } else if (availability != next || button == null) {
             availability = next
             // 授权回执不能吞掉正在进行的点按，也不重置展开倒计时。收音中失去权限则立即松键。

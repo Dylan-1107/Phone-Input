@@ -71,7 +71,7 @@ private fun controlSummary(stream: StreamUiState): String = when (stream.inputAc
 }
 
 @Composable
-fun OverviewScreen(stream: StreamUiState, settings: AppSettings, wide: Boolean, onOpen: (Dest) -> Unit, onSettings: () -> Unit) {
+fun OverviewScreen(stream: StreamUiState, settings: AppSettings, wide: Boolean, onOpen: (Dest) -> Unit, onSettings: () -> Unit, onSuixin: () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         if (wide && maxWidth >= 840.dp) {
             // Tablet landscape: hub on the left, a big touchpad on the right.
@@ -84,6 +84,7 @@ fun OverviewScreen(stream: StreamUiState, settings: AppSettings, wide: Boolean, 
                         LinkEyebrow(stream)
                         Text(stream.host?.name ?: stringResource(Res.string.connect_computer), color = PmColors.Text, fontSize = 32.sp, fontWeight = FontWeight.Bold, fontFamily = PmDisplay, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
+                    SuixinEntry(onSuixin)
                     MicHero(stream, settings, onOpen, Modifier.rise(1))
                     SpeakerRow(stream, settings, Modifier.rise(2))
                     QuickActionsBlock(settings.quickActions, stream, Modifier.rise(3))
@@ -107,6 +108,7 @@ fun OverviewScreen(stream: StreamUiState, settings: AppSettings, wide: Boolean, 
                 actions = { if (!wide) BarIconButton(PmIcons.Sliders, stringResource(Res.string.common_settings), onSettings) },
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SuixinEntry(onSuixin)
                     MicHero(stream, settings, onOpen, Modifier.rise(0))
                     SpeakerRow(stream, settings, Modifier.rise(1))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

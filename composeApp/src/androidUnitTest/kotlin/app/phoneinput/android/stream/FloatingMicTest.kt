@@ -16,6 +16,44 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class FloatingMicTest {
+    private fun MicHold.floatingGesture() = FloatingMicGesture({ begin(MicOwner.Floating) }, { end(MicOwner.Floating) })
+
+    @Test fun enteringAndLeavingThePageNeverRestoreContinuousRecording() {
+        val page = StreamUiState(micOn = true, muted = true).withPageActive(true)
+        assertTrue(page.pageActive)
+        assertFalse(page.micOn)
+        assertFalse(page.muted)
+        val oldScreen = page.withPageActive(false)
+        assertFalse(oldScreen.pageActive)
+        assertFalse(oldScreen.micOn)
+        assertTrue(StreamUiState(micOn = true).withPageActive(false).micOn)
+    }
+
+    @Test fun onlyTheHoldingSourceCanReleaseItsKeysAndRecorder() {
+        for (owner in MicOwner.entries) {
+            val other = if (owner == MicOwner.Page) MicOwner.Floating else MicOwner.Page
+            val keys = mutableListOf<Boolean>()
+            val hold = MicHold { keys.add(it) }
+            var stops = 0
+            assertTrue(hold.begin(owner))
+            val press = assertNotNull(hold.current)
+            assertTrue(hold.attach(press) { stops++ })
+            assertFalse(hold.begin(other))
+            hold.end(other)
+            assertTrue(hold.recording.value)
+            assertEquals(0, stops)
+            assertEquals(listOf(true), keys)
+            hold.cancel()
+            assertEquals(1, stops)
+            assertTrue(hold.begin(other))
+            hold.end(owner)
+            hold.closed(press)
+            assertEquals(other, hold.current?.owner)
+            hold.end(other)
+            assertEquals(listOf(true, false, true, false), keys)
+        }
+    }
+
     @Test fun firstTapAndTimeoutNeverCapture() {
         val gesture = FloatingMicGesture({ error("误开麦") }, { error("多余松键") })
         gesture.down(MicAvailability.Ready)
@@ -94,7 +132,7 @@ class FloatingMicTest {
             dictationKeys(down) { key, pressed -> events += InputEvent.Key(events.size, key, pressed) }
             true
         }
-        val gesture = FloatingMicGesture(hold::begin, hold::end)
+        val gesture = hold.floatingGesture()
         gesture.down(MicAvailability.Ready)
         gesture.up()
         gesture.down(MicAvailability.Ready)
@@ -122,7 +160,7 @@ class FloatingMicTest {
         for (drag in listOf(true, false)) {
             val calls = mutableListOf<Boolean>()
             val hold = MicHold { calls.add(it) }
-            val gesture = FloatingMicGesture(hold::begin, hold::end)
+            val gesture = hold.floatingGesture()
             gesture.down(MicAvailability.Ready)
             gesture.up()
             gesture.down(MicAvailability.Ready)
@@ -136,22 +174,22 @@ class FloatingMicTest {
 
     @Test fun quickReleaseCannotReopenAnOldCapture() {
         val hold = MicHold { true }
-        assertTrue(hold.begin())
+        assertTrue(hold.begin(MicOwner.Floating))
         val old = assertNotNull(hold.current)
-        hold.end()
-        assertTrue(hold.begin())
+        hold.end(MicOwner.Floating)
+        assertTrue(hold.begin(MicOwner.Floating))
         val next = assertNotNull(hold.current)
         assertFalse(hold.attach(old) { error("旧录音器占用了下一次按压") })
         assertTrue(hold.attach(next) {})
         hold.closed(old)
         assertTrue(hold.recording.value)
-        hold.end()
+        hold.end(MicOwner.Floating)
         assertFalse(hold.recording.value)
     }
 
     @Test fun noCaptureWithoutComputerControlOrWhileIdle() {
         val hold = MicHold { false }
-        assertFalse(hold.begin())
+        assertFalse(hold.begin(MicOwner.Page))
         assertNull(hold.current)
         for (on in listOf(false, true)) for (muted in listOf(false, true)) for (alert in listOf(false, true)) {
             assertFalse(shouldCapture(true, false, on, muted, alert))
@@ -160,14 +198,22 @@ class FloatingMicTest {
         }
     }
 
-    @Test fun foregroundLockDisconnectAndCallsOverrideReady() {
-        fun state(link: LinkState = LinkState.Live, access: InputAccess? = InputAccess.Allowed, foreground: Boolean = false,
-                  unlocked: Boolean = true, permitted: Boolean = true, call: Boolean = false, blocked: Boolean = false) =
-            micAvailability(link, access, foreground, unlocked, permitted, call, blocked)
+    @Test fun foregroundPageWorksIndependentlyOfOverlayPermission() {
+        for (permitted in listOf(false, true)) {
+            assertFalse(MicOwner.Floating.visible(foreground = true, enabled = permitted))
+            assertEquals(permitted, MicOwner.Floating.visible(foreground = false, enabled = permitted))
+        }
+        assertTrue(MicOwner.Page.visible(foreground = true, enabled = true))
+        assertFalse(MicOwner.Page.visible(foreground = true, enabled = false))
+        assertFalse(MicOwner.Page.visible(foreground = false, enabled = true))
+    }
+
+    @Test fun lockDisconnectAndCallsOverrideReady() {
+        fun state(link: LinkState = LinkState.Live, access: InputAccess? = InputAccess.Allowed,
+                  unlocked: Boolean = true, call: Boolean = false, blocked: Boolean = false) =
+            micAvailability(link, access, unlocked, call, blocked)
         assertEquals(MicAvailability.Ready, state())
-        assertEquals(MicAvailability.Hidden, state(foreground = true))
         assertEquals(MicAvailability.Hidden, state(unlocked = false, call = true))
-        assertEquals(MicAvailability.Hidden, state(permitted = false))
         for (link in listOf(LinkState.Idle, LinkState.Connecting, LinkState.Reconnecting)) {
             assertEquals(MicAvailability.Hidden, state(link))
         }
@@ -279,7 +325,7 @@ class FloatingMicTest {
     @Test fun jitterDoesNotInterruptTheHoldButCrossingSlopReleasesExactlyOnce() {
         val keys = mutableListOf<Boolean>()
         val hold = MicHold { keys.add(it) }
-        val gesture = FloatingMicGesture(hold::begin, hold::end)
+        val gesture = hold.floatingGesture()
         gesture.down(MicAvailability.Ready)
         assertFalse(gesture.beginDrag(-8f, 8f, 8, 1f))
         gesture.up()
@@ -393,7 +439,7 @@ class FloatingMicTest {
         assertEquals(332, frame.freeX(1f))
         assertEquals(133, frame.freeX(FloatingMicGesture.fraction(133, 360)))
         val hold = MicHold { true }
-        val gesture = FloatingMicGesture(hold::begin, hold::end)
+        val gesture = hold.floatingGesture()
         gesture.timeout()
         assertNull(hold.current)
         gesture.down(MicAvailability.Ready, free = true)

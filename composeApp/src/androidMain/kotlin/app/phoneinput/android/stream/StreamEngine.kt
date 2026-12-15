@@ -121,8 +121,12 @@ class StreamEngine(
     @Volatile private var controllerId = settings.clientId
     private val suppressor = SpectralNoiseSuppressor(PhoneInputProtocol.FRAME_SAMPLES)
     private var captureThread: Thread? = null
-    private val hold = MicHold(InputChannel::dictation)
+    // 在按压锁内复查会话，防止断线、切到待机与按下并发时遗漏松键。
+    private val hold = MicHold { down ->
+        (!down || (running && acked && activeOnHost && !hostEnded)) && InputChannel.dictation(down)
+    }
     internal val recording = hold.recording
+    internal val pageHeld get() = hold.current?.owner == MicOwner.Page
     @Volatile private var expanded = false
 
     internal fun expandMic(on: Boolean) {
@@ -130,15 +134,29 @@ class StreamEngine(
         LockSupport.unpark(captureThread)
     }
 
-    internal fun pressMic(): Boolean {
-        if (!running || !acked || !activeOnHost || !settings.floatingMic.value || !hold.begin()) return false
+    internal fun pressMic(owner: MicOwner): Boolean {
+        if (owner == MicOwner.Floating && !settings.floatingMic.value) return false
+        if (!hold.begin(owner)) return false
         LockSupport.unpark(captureThread)
         return true
     }
 
-    internal fun releaseMic() {
-        hold.end()
+    internal fun releaseMic(owner: MicOwner) {
+        hold.end(owner)
+        if (owner == MicOwner.Floating) expandMic(false)
+    }
+
+    private fun cancelMic() {
+        hold.cancel()
         expandMic(false)
+    }
+
+    private fun StreamUiState.holdOnly() = pageActive || settings.floatingMic.value
+
+    /** 等待、打开录音器、读取期间都可能换页或松手，不能把旧模式的帧交给新模式。 */
+    private fun sameMic(press: MicHold.Press?, holdOnly: Boolean, micOn: Boolean): Boolean {
+        val now = StreamController.state.value
+        return press === hold.current && holdOnly == now.holdOnly() && (holdOnly || micOn == now.micOn)
     }
 
     fun start() {
@@ -152,7 +170,7 @@ class StreamEngine(
     /** Stops streaming and waits briefly for the capture thread to say Bye. */
     fun stop() {
         running = false
-        releaseMic()
+        cancelMic()
         captureThread?.join(1_000)
     }
 
@@ -203,19 +221,19 @@ class StreamEngine(
             var paceAt = 0L
             while (running) {
                 val top = StreamController.state.value
-                val floating = settings.floatingMic.value
-                val press = if (floating) hold.current else null
-                val micOn = if (floating) press != null else top.micOn
-                val listen = shouldCapture(floating, press != null, top.micOn, top.muted, settings.mutedTalkAlert.value)
+                val holdOnly = top.holdOnly()
+                val press = if (holdOnly) hold.current else null
+                val micOn = if (holdOnly) press != null else top.micOn
+                val listen = shouldCapture(holdOnly, press != null, top.micOn, top.muted, settings.mutedTalkAlert.value)
                 if (record != null && (!listen || recordingPress !== press)) closeMic()
                 if (!listen) {
                     // 贴边时仅维护连接。展开时用零帧预热电脑缓冲，按下可随时唤醒。
                     val t = SystemClock.elapsedRealtime()
-                    val idle = floating && !expanded
+                    val idle = holdOnly && !expanded
                     if (idle || paceAt < t - 100) paceAt = t
                     paceAt += if (idle) 100 else PhoneInputProtocol.FRAME_MS
                     if (paceAt > t) LockSupport.parkNanos((paceAt - t) * 1_000_000)
-                    if (!running || hold.current !== press || floating != settings.floatingMic.value) continue
+                    if (!running || !sameMic(press, holdOnly, micOn)) continue
                     if (idle) paceAt = 0L
                 } else {
                     val wanted = AudioConfig(settings.micSource.value, settings.echoCancellation.value, settings.autoGain.value)
@@ -223,7 +241,7 @@ class StreamEngine(
                         closeMic()
                         val r = openRecord(wanted.source)
                         record = r
-                        if (!running || press !== hold.current || floating != settings.floatingMic.value) {
+                        if (!running || !sameMic(press, holdOnly, micOn)) {
                             closeMic()
                             continue
                         }
@@ -245,7 +263,7 @@ class StreamEngine(
 
                 val n = record?.read(frame, 0, frame.size, AudioRecord.READ_BLOCKING) ?: frame.size
                 // 松手会从触摸线程直接 stop，唤醒阻塞读。丢弃该次读取，不当作连接故障。
-                if (press !== hold.current || floating != settings.floatingMic.value) {
+                if (!sameMic(press, holdOnly, micOn)) {
                     closeMic()
                     continue
                 }
@@ -267,12 +285,12 @@ class StreamEngine(
                 StreamController.micCapturing = record != null
                 if (record != null) StreamController.levelTap?.invoke(heardDb)
                 val st = StreamController.state.value
-                val muted = !micOn || (!floating && st.muted)
+                val muted = !micOn || (!holdOnly && st.muted)
                 val db = if (muted) AudioLevels.FLOOR_DB else heardDb
                 history.push(AudioLevels.toMeter(db))
-                val sendAudio = micOn || (floating && expanded)
+                val sendAudio = micOn || (holdOnly && expanded)
                 if (muted && sendAudio) frame.fill(0, 0, n)
-                if (!floating && st.muted && record != null && settings.mutedTalkAlert.value) {
+                if (!holdOnly && st.muted && record != null && settings.mutedTalkAlert.value) {
                     if (speech.push(heardDb, settings.speechThresholdDb.value) && now - st.mutedTalkAtMs >= 250) {
                         val fresh = st.mutedTalkAtMs == 0L || now - st.mutedTalkAtMs > MUTED_TALK_SHOW_MS
                         StreamController.update {
@@ -286,14 +304,14 @@ class StreamEngine(
                 } else {
                     speech.reset()
                 }
-                if (!floating && st.muted && st.mutedAtMs > 0L && settings.autoUnmute.value &&
+                if (!holdOnly && st.muted && st.mutedAtMs > 0L && settings.autoUnmute.value &&
                     now - st.mutedAtMs >= (settings.autoUnmuteSeconds.value * 1000).toLong()
                 ) {
                     Log.i(TAG, "Unmuted automatically after ${settings.autoUnmuteSeconds.value.toInt()} s")
                     StreamController.setMuted(false)
                 }
                 var quietSince = 0L
-                if (!floating && !st.muted && record != null && settings.autoMute.value) {
+                if (!holdOnly && !st.muted && record != null && settings.autoMute.value) {
                     quietSince = silence.push(heardDb, settings.speechThresholdDb.value, now)
                     if (now - quietSince >= (settings.autoMuteSeconds.value * 1000).toLong()) {
                         Log.i(TAG, "Muted automatically after ${settings.autoMuteSeconds.value.toInt()} s of quiet (below ${settings.speechThresholdDb.value.toInt()} dBFS)")
@@ -332,8 +350,9 @@ class StreamEngine(
                     InputChannel.attach(l, sessionId)
                 } else {
                     InputChannel.detach()
-                    if (st.inputAccess != null) {
-                        if (floating) releaseMic()
+                    // 这一帧内也可能刚收到授权并按下；断开输入通道后再取最新状态。
+                    if (StreamController.state.value.inputAccess != null || hold.current != null) {
+                        cancelMic()
                         StreamController.update { it.copy(inputAccess = null, inputAskedAtMs = 0L) }
                     }
                 }
@@ -342,7 +361,7 @@ class StreamEngine(
                 if (l != null && acked) {
                     val st = StreamController.state.value
                     val settled = st.inputAccess == InputAccess.Allowed || st.inputAccess == InputAccess.Denied
-                    val checkControl = (InputChannel.isWanted && !settled) || (floating && press != null)
+                    val checkControl = (InputChannel.isWanted && !settled) || press != null
                     if (InputChannel.askNow || (checkControl && now - lastInputAsk >= 1_000)) {
                         InputChannel.asked()
                         lastInputAsk = now
@@ -350,8 +369,8 @@ class StreamEngine(
                         if (st.inputAskedAtMs == 0L) StreamController.update { it.copy(inputAskedAtMs = now) }
                     }
                 }
-                if (l != null && acked && sendAudio && press === hold.current) {
-                    if (floating && lastAudio != 0L) seq += skippedFrames(now - lastAudio)
+                if (l != null && acked && sendAudio && sameMic(press, holdOnly, micOn)) {
+                    if (holdOnly && lastAudio != 0L) seq += skippedFrames(now - lastAudio)
                     lastAudio = now
                     if (codec == Codec.Opus) {
                         val enc = encoder ?: newEncoder().also { encoder = it }
@@ -447,7 +466,7 @@ class StreamEngine(
             endedByUser = false
         } finally {
             running = false
-            releaseMic()
+            cancelMic()
             closeMic()
             InputChannel.detach()
             ScreenChannel.detach()
@@ -523,7 +542,7 @@ class StreamEngine(
                 is Packet.State -> if (p.sessionId == sessionId && p.active != activeOnHost) {
                     Log.i(TAG, if (p.active) "Computer is now using this device" else "On standby: computer is using another device")
                     activeOnHost = p.active
-                    if (!p.active && hold.current != null) releaseMic()
+                    if (!p.active) cancelMic()
                 }
                 is Packet.SpeakerAudio -> if (p.sessionId == sessionId) speakerPlayer?.onPacket(p.seq, p.data)
                 is Packet.SpeakerState -> if (p.sessionId == sessionId) {
@@ -540,18 +559,19 @@ class StreamEngine(
                 is Packet.QuickReply -> QuickChannel.receive(link, p)
                 is Packet.InputState -> if (p.sessionId == sessionId && acked && running) {
                     QuickChannel.control(link, p)
-                    if (p.access != InputAccess.Allowed && hold.current != null) releaseMic()
                     val st = StreamController.state.value
                     if (st.inputAccess != p.access || st.inputMessage != p.message) {
                         Log.i(TAG, "Mouse and keyboard: ${p.access}${if (p.message.isNotEmpty()) " (${p.message})" else ""}")
                         StreamController.update { it.copy(inputAccess = p.access, inputMessage = p.message) }
                     }
+                    if (p.access != InputAccess.Allowed) cancelMic()
                 }
                 is Packet.ScreenAsk -> if (p.sessionId == sessionId) onScreenAskPacket(p)
                 is Packet.ScreenState -> if (p.sessionId == sessionId) onScreenStatePacket(p)
                 is Packet.Bye -> if (p.sessionId == sessionId) {
                     Log.i(TAG, "Computer ended the session")
                     hostEnded = true
+                    cancelMic()
                 }
                 else -> Unit
             }

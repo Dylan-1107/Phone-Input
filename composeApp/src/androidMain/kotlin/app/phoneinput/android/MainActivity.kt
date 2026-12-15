@@ -53,6 +53,7 @@ import app.phoneinput.android.ui.KeyboardScreen
 import app.phoneinput.android.ui.MicScreen
 import app.phoneinput.android.ui.MouseScreen
 import app.phoneinput.android.ui.OverviewScreen
+import app.phoneinput.android.ui.SuixinScreen
 import app.phoneinput.android.ui.SettingsScreen
 import app.phoneinput.android.ui.ScreenHub
 import app.phoneinput.android.ui.PcViewerScreen
@@ -94,7 +95,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) hideNavigationBar()
+        if (hasFocus) hideNavigationBar() else StreamController.releasePageMic()
     }
 
     override fun onStart() {
@@ -142,6 +143,7 @@ private enum class Screen(val dest: Dest?) {
     Connect(null),
     Connecting(null),
     Overview(Dest.Overview),
+    Suixin(null),
     Mic(Dest.Mic),
     Mouse(Dest.Mouse),
     Keyboard(Dest.Keyboard),
@@ -172,6 +174,7 @@ private fun AndroidRoot(settings: AppSettings, pendingLaunch: MutableStateFlow<L
     var keyboardReturn by rememberSaveable { mutableStateOf(Screen.Overview) }
     var guideReturn by rememberSaveable { mutableStateOf(Screen.Connect) }
     var pendingHost by remember { mutableStateOf<Host?>(null) }
+    var switchingTo by rememberSaveable { mutableStateOf<String?>(null) }
     var permissionDenied by rememberSaveable { mutableStateOf(false) }
     val request by pendingLaunch.collectAsState()
 
@@ -251,9 +254,23 @@ private fun AndroidRoot(settings: AppSettings, pendingLaunch: MutableStateFlow<L
         if (pendingLaunch.compareAndSet(launch, null)) connect(host)
     }
 
-    LaunchedEffect(stream.link, screen) {
+    LaunchedEffect(switchingTo) {
+        val target = switchingTo ?: return@LaunchedEffect
+        if (screen != Screen.Suixin) return@LaunchedEffect
+        val host = settings.savedHosts.value.firstOrNull { it.key == target }
+        if (host != null && StreamController.state.value.host?.key != target) {
+            StreamController.stop(context)
+            StreamController.state.first { it.link == LinkState.Idle }
+            StreamController.uiVisible.first { it }
+            startSession(context, settings, host, automatic = true, controlOnly = true)
+        }
+        switchingTo = null
+    }
+
+    LaunchedEffect(stream.link, screen, switchingTo) {
         val current = StreamController.state.value
-        if (current.link == LinkState.Idle && (screen.dest != null || screen == Screen.Connecting)) {
+        if (switchingTo != null) return@LaunchedEffect
+        if (current.link == LinkState.Idle && (screen.dest != null || screen == Screen.Connecting || screen == Screen.Suixin)) {
             screen = Screen.Connect
         } else if (screen == Screen.Connecting && current.automatic &&
             (current.link == LinkState.Live || current.link == LinkState.Standby)) {
@@ -267,6 +284,7 @@ private fun AndroidRoot(settings: AppSettings, pendingLaunch: MutableStateFlow<L
     }
 
     BackHandler(enabled = screen != Screen.Connect) {
+        if (switchingTo != null) switchingTo = null
         screen = when (screen) {
             Screen.Welcome -> {
                 finishWelcome()
@@ -319,6 +337,10 @@ private fun AndroidRoot(settings: AppSettings, pendingLaunch: MutableStateFlow<L
             Screen.Settings -> SettingsScreen(settings = settings, onBack = { screen = settingsReturn }, onGuide = ::openGuide)
             Screen.Welcome -> WelcomeScreen(onDone = ::finishWelcome, onGuide = ::openGuide)
             Screen.Guide -> GuideScreen(onBack = { screen = guideReturn })
+            Screen.Suixin -> SuixinScreen(stream, settings, switchingTo != null,
+                onBack = { switchingTo = null; screen = Screen.Overview },
+                onSwitch = { switchingTo = it.key },
+            )
             Screen.PcScreen -> {
                 val host = stream.host
                 if (host == null) {
@@ -344,7 +366,7 @@ private fun AndroidRoot(settings: AppSettings, pendingLaunch: MutableStateFlow<L
                     showBottomBar = dest != Dest.Keyboard,
                 ) { wide ->
                     when (dest) {
-                        Dest.Overview -> OverviewScreen(stream, settings, wide, onOpen = ::open, onSettings = ::openSettings)
+                        Dest.Overview -> OverviewScreen(stream, settings, wide, onOpen = ::open, onSettings = ::openSettings, onSuixin = { screen = Screen.Suixin })
                         Dest.Mic -> MicScreen(stream, settings)
                         Dest.Mouse -> MouseScreen(stream, settings, wide, onKeyboard = { open(Dest.Keyboard) })
                         Dest.Keyboard -> KeyboardScreen(stream, settings, wide, onBack = if (wide) null else ({ screen = keyboardReturn }))
@@ -368,12 +390,12 @@ private fun canReachTransport(context: Context, host: Host): Boolean = when (hos
 }
 
 /** Connects with the mic and speaker as they were last time, if the user wants that. */
-private fun startSession(context: Context, settings: AppSettings, host: Host, automatic: Boolean = false) {
+private fun startSession(context: Context, settings: AppSettings, host: Host, automatic: Boolean = false, controlOnly: Boolean = false) {
     val restore = settings.restoreState.value
     StreamController.start(
         context,
         host,
-        micOn = !settings.floatingMic.value && (!restore || settings.micOn.value),
+        micOn = !controlOnly && !settings.floatingMic.value && (!restore || settings.micOn.value),
         speaker = restore && settings.speakerOn.value,
         automatic = automatic,
     )

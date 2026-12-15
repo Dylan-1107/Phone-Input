@@ -86,8 +86,21 @@ enum class PhoneButton(val code: Int) {
     }
 }
 
+/** 随心控的取景方式和编码目标。只在新预览连接的握手末尾追加，旧查看协议不变。 */
+data class PreviewSpec(val display: Int, val fps: Int, val quality: Int) {
+    init {
+        require(display in MAIN..BOTH && fps in 1..60 && quality in 1..100)
+    }
+
+    companion object {
+        const val MAIN = 0
+        const val VIRTUAL = 1
+        const val BOTH = 2
+    }
+}
+
 sealed class ServerMsg {
-    data class Hello(val version: Int, val model: String, val sdk: Int) : ServerMsg()
+    data class Hello(val version: Int, val model: String, val sdk: Int, val preview: PreviewSpec? = null) : ServerMsg()
 
     /** Size of the video that follows, and of the phone's screen (for mapping clicks). */
     data class VideoSize(val width: Int, val height: Int, val screenWidth: Int, val screenHeight: Int) : ServerMsg()
@@ -114,7 +127,7 @@ sealed class ServerMsg {
     data object ApprovalRequired : ServerMsg()
 
     fun encode(): ByteArray = when (this) {
-        is Hello -> ScreenWire.frame(ScreenWire.T_HELLO, Bytes().u8(version).u16(sdk).str(model).done())
+        is Hello -> ScreenWire.frame(ScreenWire.T_HELLO, Bytes().u8(version).u16(sdk).str(model).preview(preview).done())
         is VideoSize -> ScreenWire.frame(ScreenWire.T_VIDEO_SIZE, Bytes().u16(width).u16(height).u16(screenWidth).u16(screenHeight).done())
         is Frame -> ScreenWire.frame(ScreenWire.T_FRAME, Bytes(data.size + 9).u8(flags).i64(ptsUs).raw(data).done())
         is Error -> ScreenWire.frame(ScreenWire.T_ERROR, Bytes().str(message).done())
@@ -134,7 +147,7 @@ sealed class ServerMsg {
                 ScreenWire.T_HELLO -> {
                     val version = r.u8()
                     val sdk = r.u16()
-                    Hello(version, r.str(), sdk)
+                    Hello(version, r.str(), sdk, r.preview())
                 }
                 ScreenWire.T_VIDEO_SIZE -> VideoSize(r.u16(), r.u16(), r.u16(), r.u16())
                 ScreenWire.T_FRAME -> Frame(r.u8(), r.i64(), r.rest())
@@ -184,6 +197,7 @@ sealed class ControlMsg {
     data class ViewHello(
         val version: Int, val name: String, val control: Boolean,
         val publicKey: String = "", val signature: String = "",
+        val preview: PreviewSpec? = null,
     ) : ControlMsg()
 
     /** First message from a phone that shows its own screen (Basic mode); then it sends [ServerMsg]s. */
@@ -202,7 +216,7 @@ sealed class ControlMsg {
         is Click -> ScreenWire.frame(ScreenWire.T_CLICK, Bytes().u16(x).u16(y).u16(width).u16(height).u8(button).done())
         is ViewHello -> ScreenWire.frame(ScreenWire.T_VIEW_HELLO,
             Bytes().u8(version).u8(if (control) 1 else 0).str(name).apply {
-                if (publicKey.isNotEmpty()) str(publicKey).str(signature)
+                if (publicKey.isNotEmpty() || preview != null) str(publicKey).str(signature).preview(preview)
             }.done())
         is SourceHello -> ScreenWire.frame(ScreenWire.T_SOURCE_HELLO, Bytes().u8(version).str(name).str(model).done())
     }
@@ -225,7 +239,7 @@ sealed class ControlMsg {
                     val version = r.u8()
                     val control = r.u8() == 1
                     val name = r.str()
-                    if (r.hasMore()) ViewHello(version, name, control, r.str(), r.str()) else ViewHello(version, name, control)
+                    if (r.hasMore()) ViewHello(version, name, control, r.str(), r.str(), r.preview()) else ViewHello(version, name, control)
                 }
                 ScreenWire.T_SOURCE_HELLO -> SourceHello(r.u8(), r.str(), r.str())
                 else -> null
@@ -281,6 +295,9 @@ private class Bytes(capacity: Int = 32) {
         val d = PacketCodec.utf8Prefix(s, 255)
         u8(d.size); raw(d)
     }
+    fun preview(spec: PreviewSpec?) = apply {
+        if (spec != null) u8(spec.display).u8(spec.fps).u8(spec.quality)
+    }
     fun done(): ByteArray = b.copyOf(n)
 }
 
@@ -299,5 +316,6 @@ private class Reader(private val b: ByteArray) {
         require(p + k <= b.size) { "Short screen message" }
         return b.decodeToString(p, p + k).also { p += k }
     }
+    fun preview() = if (hasMore()) PreviewSpec(u8(), u8(), u8()) else null
     fun rest(): ByteArray = b.copyOfRange(p, b.size).also { p = b.size }
 }

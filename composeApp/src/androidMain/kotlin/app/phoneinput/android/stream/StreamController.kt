@@ -81,7 +81,13 @@ data class StreamUiState(
     val phoneSoundMessage: String? = null,
     /** Basic mode: "PhoneInput control" is on in Accessibility settings, so the computer's input works. */
     val basicControlReady: Boolean = true,
+    /** 整合页（含键盘模式）只在按住时录音，与常录开关一起原子切换。 */
+    internal val pageActive: Boolean = false,
 )
+
+/** 退出时不恢复旧的常录状态，用户可在旧页明确重新开启。 */
+internal fun StreamUiState.withPageActive(active: Boolean): StreamUiState =
+    if (pageActive == active) this else copy(pageActive = active, micOn = false, muted = false)
 
 enum class ProjectionPurpose { Screen, Sound }
 
@@ -102,7 +108,12 @@ object StreamController {
     val isStreaming: Boolean get() = _state.value.link != LinkState.Idle
 
     fun start(context: Context, host: Host, micOn: Boolean = true, speaker: Boolean = false, automatic: Boolean = false) {
-        _state.value = StreamUiState(link = LinkState.Connecting, host = host, startedAtMs = System.currentTimeMillis(), micOn = micOn, speaker = speaker, automatic = automatic)
+        _state.update {
+            StreamUiState(
+                link = LinkState.Connecting, host = host, startedAtMs = System.currentTimeMillis(),
+                micOn = micOn && !it.pageActive, speaker = speaker, automatic = automatic, pageActive = it.pageActive,
+            )
+        }
         // 在权限检查与启动服务之间，系统仍可能收回前台启动资格。
         try {
             ContextCompat.startForegroundService(context, StreamService.startIntent(context, host))
@@ -141,7 +152,26 @@ object StreamController {
     /** Called on the capture thread with every frame's level (dBFS, muted or not) while [micCapturing]. */
     @Volatile var levelTap: ((Float) -> Unit)? = null
 
-    fun setMicOn(on: Boolean) = _state.update { it.copy(micOn = on, muted = if (on) it.muted else false) }
+    fun setMicOn(on: Boolean) = _state.update {
+        if (it.pageActive) it else it.copy(micOn = on, muted = if (on) it.muted else false)
+    }
+
+    /** 由前台服务在主线程绑定，悬浮窗开关只影响浮球入口。 */
+    internal var micOverlay: FloatingMicOverlay? = null
+
+    /** 页面生命周期和触摸事件均从主线程调用，切换输入模式时保持页面激活。 */
+    fun setPageActive(active: Boolean) {
+        if (!active) releasePageMic()
+        _state.update { it.withPageActive(active) }
+    }
+
+    /** 返回本次按下是否成功占用麦克风并发送按键，授权稍后到达也不会自动补按。 */
+    fun pressPageMic(): Boolean = micOverlay?.pressPageMic() == true
+
+    /** 松手、取消、切换输入模式或窗口失焦时调用，可重复。 */
+    fun releasePageMic() {
+        micOverlay?.releasePageMic()
+    }
 
     fun setSpeaker(on: Boolean) = _state.update { it.copy(speaker = on, speakerOn = on && it.speakerOn, speakerMessage = null) }
 
@@ -159,6 +189,6 @@ object StreamController {
     internal fun update(transform: (StreamUiState) -> StreamUiState) = _state.update(transform)
 
     internal fun finished(error: String?, deviceNotFound: Boolean = false) {
-        _state.update { it.afterDisconnect(error, deviceNotFound) }
+        _state.update { it.afterDisconnect(error, deviceNotFound).withPageActive(it.pageActive) }
     }
 }

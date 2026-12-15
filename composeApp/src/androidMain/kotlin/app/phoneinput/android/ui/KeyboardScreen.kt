@@ -5,6 +5,7 @@ import app.phoneinput.ui.components.rise
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -69,6 +70,11 @@ private fun sentinelValue() = TextFieldValue(SENTINEL, TextRange(1))
 
 @Composable
 fun KeyboardScreen(stream: StreamUiState, settings: AppSettings, wide: Boolean, onBack: (() -> Unit)?) {
+    KeyboardPanel(stream, settings, wide, onBack, embedded = false)
+}
+
+@Composable
+internal fun KeyboardPanel(stream: StreamUiState, settings: AppSettings, wide: Boolean, onBack: (() -> Unit)?, embedded: Boolean) {
     val live by settings.liveTyping.state.collectAsState()
     val haptics by settings.keyHaptics.state.collectAsState()
     val view = LocalView.current
@@ -152,8 +158,10 @@ fun KeyboardScreen(stream: StreamUiState, settings: AppSettings, wide: Boolean, 
     BoxWithConstraints(Modifier.fillMaxSize()) {
     // Landscape phone with the system keyboard up: only the field and one row of PC keys fit.
     val tight = maxHeight < 300.dp
-    Column(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = if (tight) 2.dp else 4.dp, bottom = if (tight) 2.dp else 8.dp), verticalArrangement = Arrangement.spacedBy(if (tight) 4.dp else 8.dp)) {
-        if (!tight) ScreenHeader(stringResource(Res.string.common_keyboard), onBack = onBack) {
+    val scroll = embedded && maxHeight < (if (fn) 260.dp else 212.dp)
+    val side = if (embedded) 0.dp else 16.dp
+    Column(Modifier.fillMaxSize().padding(start = side, end = side, top = if (tight) 2.dp else 4.dp, bottom = if (tight) 2.dp else 8.dp), verticalArrangement = Arrangement.spacedBy(if (tight) 4.dp else 8.dp)) {
+        if (!tight && !embedded) ScreenHeader(stringResource(Res.string.common_keyboard), onBack = onBack) {
             KeyChip(
                 if (live) stringResource(Res.string.input_live) else stringResource(Res.string.input_on_enter),
                 onClick = { settings.liveTyping.set(!live) },
@@ -163,7 +171,8 @@ fun KeyboardScreen(stream: StreamUiState, settings: AppSettings, wide: Boolean, 
             )
         }
         ControlGate(stream, Modifier.weight(1f).fillMaxWidth().rise(0)) {
-            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val content = if (scroll) Modifier.fillMaxSize().verticalScroll(rememberScrollState()) else Modifier.fillMaxSize()
+            Column(content, verticalArrangement = Arrangement.spacedBy(if (embedded) 4.dp else 8.dp)) {
                 Box(
                     Modifier
                         .fillMaxWidth()
@@ -193,9 +202,9 @@ fun KeyboardScreen(stream: StreamUiState, settings: AppSettings, wide: Boolean, 
                         modifier = Modifier.fillMaxWidth().focusRequester(focus),
                     )
                 }
-                if (!tight) ShortcutRow()
-                if (!tight) BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                    if (maxHeight >= 96.dp) {
+                if (embedded || !tight) ShortcutRow()
+                if (embedded || !tight) BoxWithConstraints((if (scroll) Modifier.heightIn(min = 96.dp, max = 96.dp) else Modifier.weight(1f)).fillMaxWidth()) {
+                    if (embedded || maxHeight >= 96.dp) {
                         TouchpadSurface(settings, Modifier.fillMaxSize(), hint = if (maxHeight >= 160.dp) stringResource(Res.string.input_touchpad) else null)
                     }
                 }

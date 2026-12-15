@@ -87,12 +87,28 @@ class ScreenProtocolTest {
     }
 
     @Test
+    fun legacyViewerHelloKeepsItsExactWireShape() {
+        assertContentEquals(byteArrayOf(30, 0, 0, 0, 4, 1, 1, 1, 65), ControlMsg.ViewHello(1, "A", true).encode())
+        assertContentEquals(byteArrayOf(1, 0, 0, 0, 5, 1, 0, 0, 1, 66), ServerMsg.Hello(1, "B", 0).encode())
+    }
+
+    @Test
+    fun invalidPreviewTargetsAreRejectedOnDecode() {
+        val packet = ControlMsg.ViewHello(1, "A", true, preview = PreviewSpec(0, 20, 95)).encode()
+        for ((offset, value) in listOf(3 to 3, 2 to 0, 2 to 61, 1 to 0, 1 to 101)) {
+            val malformed = packet.copyOf().apply { this[size - offset] = value.toByte() }
+            assertFailsWith<IllegalArgumentException> { decodeAll(malformed, server = false) }
+        }
+    }
+
+    @Test
     fun pcScreenMessagesRoundTrip() {
         val server = listOf(
             ServerMsg.Displays(listOf(ServerMsg.Display(1920, 1080, "Display 1"), ServerMsg.Display(2560, 1440, "Dell U27")), 1),
             ServerMsg.State(control = true, paused = false),
             ServerMsg.State(control = false, paused = true),
             ServerMsg.ApprovalRequired,
+            ServerMsg.Hello(1, "PC", 0, PreviewSpec(PreviewSpec.BOTH, 60, 100)),
         )
         for (m in server) {
             val f = m.encode()
@@ -105,6 +121,8 @@ class ScreenProtocolTest {
             ControlMsg.Click(10, 20, 1280, 720, 2),
             ControlMsg.ViewHello(1, "Pixel 8", control = true),
             ControlMsg.ViewHello(1, "手机", true, "public", "proof"),
+            ControlMsg.ViewHello(1, "手机", true, "public", "proof", PreviewSpec(PreviewSpec.VIRTUAL, 1, 1)),
+            ControlMsg.ViewHello(1, "手机", false, preview = PreviewSpec(PreviewSpec.MAIN, 45, 55)),
             ControlMsg.SourceHello(1, "Pixel 8", "Pixel 8 Pro"),
             ControlMsg.Touch(ScreenWire.TOUCH_HOVER, 5, 6, 100, 200),
         )

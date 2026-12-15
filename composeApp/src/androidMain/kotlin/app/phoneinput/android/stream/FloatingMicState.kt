@@ -8,18 +8,28 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
 
+internal enum class MicOwner {
+    Floating, Page;
+
+    /** 浮球只在后台出现，整合页只接收前台按压。 */
+    fun visible(foreground: Boolean, enabled: Boolean) = when (this) {
+        Floating -> enabled && !foreground
+        Page -> enabled && foreground
+    }
+}
+
 /** 每次按下独立标识。录音器冷启动期间松手又按下，旧录音器不能把首帧交给下一次。 */
 internal class MicHold(private val shortcut: (Boolean) -> Boolean) {
-    class Press
+    class Press(val owner: MicOwner)
 
     @Volatile var current: Press? = null
         private set
     val recording = MutableStateFlow(false)
     private var stopCapture: (() -> Unit)? = null
 
-    @Synchronized fun begin(): Boolean {
+    @Synchronized fun begin(owner: MicOwner): Boolean {
         if (current != null || !shortcut(true)) return false
-        current = Press()
+        current = Press(owner)
         return true
     }
 
@@ -30,12 +40,18 @@ internal class MicHold(private val shortcut: (Boolean) -> Boolean) {
         return true
     }
 
-    /** 与 end 中的 stop 互斥，避免读线程返回后同时释放同一录音器。 */
+    /** 与 cancel 中的 stop 互斥，避免读线程返回后同时释放同一录音器。 */
     @Synchronized fun closed(press: Press) {
-        if (press === current) end()
+        if (press === current) cancel()
     }
 
-    @Synchronized fun end() {
+    /** 各入口只能松开自己按下的键，包括延迟到达的取消事件。 */
+    @Synchronized fun end(owner: MicOwner) {
+        if (current?.owner == owner) cancel()
+    }
+
+    /** 会话中断或电脑撤回控制权时，无论来源都要松键。 */
+    @Synchronized fun cancel() {
         if (current == null) return
         current = null
         shortcut(false)
@@ -50,8 +66,8 @@ internal inline fun dictationKeys(down: Boolean, send: (Int, Boolean) -> Unit) {
     send(if (down) Keys.META else Keys.CTRL, down)
 }
 
-internal fun shouldCapture(floating: Boolean, held: Boolean, micOn: Boolean, muted: Boolean, alert: Boolean) =
-    if (floating) held else micOn && (!muted || alert)
+internal fun shouldCapture(holdOnly: Boolean, held: Boolean, micOn: Boolean, muted: Boolean, alert: Boolean) =
+    if (holdOnly) held else micOn && (!muted || alert)
 
 /** 展开前的空档无需发送音频。短间隔保持顺序，长间隔让桌面的抖动估算跟上时钟。 */
 internal fun skippedFrames(gapMs: Long): Int =
@@ -78,10 +94,9 @@ internal class ReleaseRecovery {
 internal enum class MicAvailability { Hidden, Call, MicBlocked, Standby, NeedsControl, Ready }
 
 internal fun micAvailability(
-    link: LinkState, access: InputAccess?, foreground: Boolean, unlocked: Boolean, permitted: Boolean, inCall: Boolean,
-    micBlocked: Boolean,
+    link: LinkState, access: InputAccess?, unlocked: Boolean, inCall: Boolean, micBlocked: Boolean,
 ): MicAvailability = when {
-    foreground || !unlocked || !permitted || (link != LinkState.Live && link != LinkState.Standby) -> MicAvailability.Hidden
+    !unlocked || (link != LinkState.Live && link != LinkState.Standby) -> MicAvailability.Hidden
     inCall -> MicAvailability.Call
     micBlocked -> MicAvailability.MicBlocked
     link == LinkState.Standby -> MicAvailability.Standby

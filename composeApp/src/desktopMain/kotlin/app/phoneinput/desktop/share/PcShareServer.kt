@@ -3,6 +3,7 @@ package app.phoneinput.desktop.share
 import app.phoneinput.desktop.Log
 import app.phoneinput.protocol.ControlMsg
 import app.phoneinput.protocol.MouseButton
+import app.phoneinput.protocol.PreviewSpec
 import app.phoneinput.protocol.ScreenFrameReader
 import app.phoneinput.protocol.ScreenWire
 import app.phoneinput.protocol.ServerMsg
@@ -15,6 +16,7 @@ import java.awt.GraphicsDevice
 import java.awt.GraphicsEnvironment
 import java.awt.Rectangle
 import java.awt.Robot
+import java.awt.RenderingHints
 import java.awt.event.InputEvent
 import java.awt.image.BufferedImage
 import java.awt.image.DataBufferInt
@@ -27,21 +29,40 @@ import java.net.Socket
 import java.net.SocketTimeoutException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
-import kotlin.math.roundToInt
 
 /** A phone asking to see this computer's screen; the user answers in the main window. */
-data class ShareRequest(val id: Int, val phoneName: String, val code: String, val wantsControl: Boolean, val canRemember: Boolean)
+data class ShareRequest(
+    val id: Int, val phoneName: String, val code: String, val wantsControl: Boolean, val canRemember: Boolean,
+    val preview: Int? = null, val candidates: List<DisplayChoice> = emptyList(),
+)
 
 /** 桌面查看与普通键鼠授权分开，不因允许查看而开放命令执行。 */
-data class ViewerGrant(val name: String, val control: Boolean, val display: Int) {
-    fun encode() = "${if (control) 1 else 0}\t$display\t$name"
+data class ViewerGrant(
+    val name: String, val control: Boolean, val display: Int,
+    val preview: Int? = null, val virtualId: String = "",
+) {
+    fun encode(): String {
+        val prefix = if (preview == null) "" else "preview\t$preview\t$virtualId\t"
+        return "$prefix${if (control) 1 else 0}\t$display\t$name"
+    }
+
+    /** 旧记录只可复用其主屏授权。虚拟屏由电脑指定，不能根据排列顺序推断。 */
+    internal fun allows(target: Int?): Boolean = when (target) {
+        null -> preview == null
+        PreviewSpec.MAIN -> preview == PreviewSpec.MAIN || preview == PreviewSpec.BOTH || (preview == null && display == 0)
+        PreviewSpec.VIRTUAL, PreviewSpec.BOTH -> (preview == target || preview == PreviewSpec.BOTH) && virtualId.isNotEmpty()
+        else -> false
+    }
 
     companion object {
         fun decode(value: String): ViewerGrant? {
-            val parts = value.split('\t', limit = 3)
+            val fields = if (value.startsWith("preview\t")) value.split('\t', limit = 4) else null
+            if (fields != null && fields.size != 4) return null
+            val scope = fields?.let { it[1].toIntOrNull()?.takeIf { n -> n in PreviewSpec.MAIN..PreviewSpec.BOTH } ?: return null }
+            val parts = (fields?.last() ?: value).split('\t', limit = 3)
             if (parts.size != 3 || parts[0] !in listOf("0", "1")) return null
             val display = parts[1].toIntOrNull()?.takeIf { it >= 0 } ?: return null
-            return ViewerGrant(parts[2], parts[0] == "1", display)
+            return ViewerGrant(parts[2], parts[0] == "1", display, scope, fields?.get(2).orEmpty())
         }
     }
 }
@@ -167,26 +188,66 @@ class PcShareServer(
         val name = hello.name.ifBlank { "A phone" }.take(60)
         val identity = ch.verifiedViewer(hello)
         val remembered = identity?.let { viewers.value[it] }
-        val grant = remembered ?: run {
+        val target = hello.preview?.display
+        val needsVirtual = target == PreviewSpec.VIRTUAL || target == PreviewSpec.BOTH
+        val devices = if (needsVirtual) screens() else emptyList()
+        if (needsVirtual && devices.size < 2) {
+            send(ch.output, ServerMsg.Error("虚拟屏不可用，请先在电脑上启用虚拟扩展屏"))
+            return
+        }
+        val grant = remembered?.takeIf { it.allows(target) && (!needsVirtual || devices.virtualIndex(it.virtualId) > 0) } ?: run {
             if (identity != null) send(ch.output, ServerMsg.ApprovalRequired)
-            val answer = ask(socket, ch, ShareRequest(id, name, ch.code, hello.control, identity != null))
+            val keys = devices.map { it.virtualKey() }
+            val candidates = (1 until devices.size).map { i ->
+                val d = devices[i]
+                DisplayChoice(i, d.getIDstring(), d.displayMode.width, d.displayMode.height)
+            }
+            val answer = ask(socket, ch, ShareRequest(id, name, ch.code, hello.control, identity != null, target, candidates))
             if (answer == null || !answer.first) {
-                send(ch.output, ServerMsg.Error(if (answer == null) "The computer didn't answer." else "The computer didn't allow it."))
+                val message = if (target != null) {
+                    if (answer == null) "电脑端确认超时" else "电脑未允许此次预览"
+                } else if (answer == null) "The computer didn't answer." else "The computer didn't allow it."
+                send(ch.output, ServerMsg.Error(message))
                 return
             }
-            ViewerGrant(name, answer.second && hello.control, answer.third)
+            if ((needsVirtual && answer.third !in 1 until devices.size) || (target == PreviewSpec.MAIN && answer.third != 0)) {
+                send(ch.output, ServerMsg.Error("电脑未授权所选屏幕"))
+                return
+            }
+            val virtualId = if (needsVirtual) keys[answer.third] else ""
+            if (needsVirtual && screens().virtualIndex(virtualId) < 1) {
+                send(ch.output, ServerMsg.Error("虚拟屏已变更，请重试并重新选择"))
+                return
+            }
+            ViewerGrant(name, answer.second && hello.control, answer.third, target, virtualId)
+        }
+        val startDisplay = when (target) {
+            null -> grant.display
+            PreviewSpec.VIRTUAL -> devices.virtualIndex(grant.virtualId)
+            else -> 0
         }
         socket.soTimeout = 0
-        val streamer = Streamer(id, grant.name, socket, ch, reader, grant.control && hello.control, grant.display, identity)
+        val streamer = Streamer(id, grant.name, socket, ch, reader, grant.control && hello.control,
+            startDisplay, identity, hello.preview, if (needsVirtual) grant.virtualId else "")
         synchronized(live) {
             // 与撤销共用同一把锁，已读出的旧授权不得在撤销后重新生效。
             if (closed || (identity != null && viewers.value[identity] !== remembered)) return
-            if (identity != null && remembered == null) remember(identity, grant)
+            if (identity != null && remembered !== grant) {
+                // 更换授权范围时，旧会话不得继续沿用已替换的权限。
+                live.values.filter { it.identity == identity }.forEach { it.stop() }
+                remember(identity, grant)
+            }
             live[id] = streamer
         }
         try {
             streamer.run()
+        } catch (e: Exception) {
+            if (target != null && !socket.isClosed) {
+                send(ch.output, ServerMsg.Error(if (needsVirtual) "虚拟屏不可用或显示布局已改变，请重试" else "无法采集主屏，请检查电脑端显示设置"))
+            }
+            throw e
         } finally {
+            streamer.stop()
             synchronized(live) { live.remove(id) }
             _sessions.update { list -> list.filterNot { it.id == id } }
             Log.i("Stopped showing this screen on $name")
@@ -249,6 +310,7 @@ class PcShareServer(
     fun setControl(id: Int, on: Boolean) {
         val streamer = synchronized(live) {
             val current = live[id] ?: return
+            if (!current.running) return
             current.identity?.let { identity ->
                 val grant = viewers.value[identity] ?: return
                 remember(identity, grant.copy(control = on))
@@ -288,34 +350,48 @@ class PcShareServer(
         @Volatile var control: Boolean,
         @Volatile var display: Int,
         val identity: String?,
+        val preview: PreviewSpec?,
+        val virtualId: String,
     ) {
         @Volatile var running = true
         @Volatile var paused = false
         @Volatile var keyFrame = true
         @Volatile var restart = false
-        @Volatile var bounds = Rectangle()
-        @Volatile var videoW = 0
-        @Volatile var videoH = 0
+        private var layout: PreviewLayout? = null
         private var robot: Robot? = null
+        private var leftDown = false
         private var restH = 0f
         private var restV = 0f
         private var restNotch = 0f
         private var wheelAt: Pair<Int, Int>? = null
 
+        private fun releaseDrag() {
+            if (!leftDown) return
+            leftDown = false
+            robot?.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
+        }
+
         fun stop() {
             running = false
             runCatching { socket.close() }
+            synchronized(this) { releaseDrag() }
         }
 
         fun changeControl(on: Boolean) {
             if (control != on) Log.i("$name ${if (on) "may now use" else "can now only watch"} this screen")
-            control = on
+            synchronized(this) {
+                control = on
+                if (!on) releaseDrag()
+            }
             publish()
             runCatching { send(ch.output, ServerMsg.State(control, paused)) }
         }
 
         fun changePaused(p: Boolean) {
-            paused = p
+            synchronized(this) {
+                paused = p
+                if (p) releaseDrag()
+            }
             keyFrame = true
             publish()
             runCatching { send(ch.output, ServerMsg.State(control, paused)) }
@@ -332,7 +408,7 @@ class PcShareServer(
         fun run() {
             publish()
             thread(name = "pm-share-input", isDaemon = true) { readInput() }
-            send(ch.output, ServerMsg.Hello(ScreenWire.VERSION, System.getenv("COMPUTERNAME") ?: "Computer", 0))
+            send(ch.output, ServerMsg.Hello(ScreenWire.VERSION, System.getenv("COMPUTERNAME") ?: "Computer", 0, preview))
             send(ch.output, ServerMsg.State(control, paused))
             while (running && !closed) {
                 restart = false
@@ -343,38 +419,86 @@ class PcShareServer(
         private fun streamDisplay() {
             val devices = screens()
             if (devices.isEmpty()) throw IOException("No display to show")
-            val idx = display.coerceIn(0, devices.size - 1)
+            val virtualIndex = if (virtualId.isEmpty()) -1 else devices.virtualIndex(virtualId).also { check(it > 0) }
+            val virtual = devices.getOrNull(virtualIndex)
+            val idx = if (preview?.display == PreviewSpec.VIRTUAL) virtualIndex else display.coerceIn(devices.indices)
             val dev = devices[idx]
+            val second = virtual.takeIf { preview?.display == PreviewSpec.BOTH }
             val r = dev.defaultConfiguration.bounds
-            bounds = r
-            val rb = Robot(dev).also { robot = it }
-            send(ch.output, ServerMsg.Displays(displays.map { ServerMsg.Display(it.width, it.height, it.name) }, idx))
-            var img = capture(rb, r)
-            val (w, h) = ScreenEncoder.fit(img.width, img.height, 1920)
-            videoW = w
-            videoH = h
-            ScreenEncoder(img.width, img.height, w, h, FPS, BITRATE).use { enc ->
+            val rb = Robot(dev)
+            val other = second?.let { Robot(it) }
+            val r2 = second?.defaultConfiguration?.bounds
+            val fps = preview?.fps ?: FPS
+            val maxSide = preview?.maxSide ?: ScreenWire.DEFAULT_MAX_SIZE
+            if (preview == null) send(ch.output, ServerMsg.Displays(displays.map { ServerMsg.Display(it.width, it.height, it.name) }, idx))
+            var initial: BufferedImage? = if (second == null) capture(rb, r) else null
+            val picture = if (second != null && r2 != null) {
+                val leftMode = dev.displayMode
+                val rightMode = second.displayMode
+                PreviewLayout.pair(r, r2, leftMode.width, leftMode.height, rightMode.width, rightMode.height, maxSide)
+            } else {
+                val image = checkNotNull(initial)
+                val (w, h) = ScreenEncoder.fit(image.width, image.height, maxSide)
+                PreviewLayout(w, h, r)
+            }
+            val w = picture.width
+            val h = picture.height
+            val combined = if (second == null) null else BufferedImage(w, h, BufferedImage.TYPE_INT_RGB)
+            fun frame(): BufferedImage {
+                val left = capture(rb, r)
+                if (combined == null || other == null || r2 == null) return left
+                val right = capture(other, r2)
+                val g = combined.createGraphics()
+                try {
+                    g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR)
+                    g.drawImage(left, 0, 0, picture.split, h, null)
+                    g.drawImage(right, picture.split, 0, w - picture.split, h, null)
+                } finally {
+                    g.dispose()
+                }
+                return combined
+            }
+            val srcW = initial?.width ?: w
+            val srcH = initial?.height ?: h
+            ScreenEncoder(srcW, srcH, w, h, fps, preview?.bitrate ?: BITRATE).use { enc ->
                 publish(encoder = enc.encoderName)
-                send(ch.output, ServerMsg.VideoSize(w, h, img.width, img.height))
+                send(ch.output, ServerMsg.VideoSize(w, h, srcW, srcH))
+                synchronized(this) {
+                    releaseDrag()
+                    robot = rb
+                    layout = picture
+                }
                 keyFrame = true
                 var frames = 0
                 var since = System.nanoTime()
+                val interval = 1_000_000_000L / fps
+                val env = GraphicsEnvironment.getLocalGraphicsEnvironment()
                 while (running && !restart && !closed) {
                     val start = System.nanoTime()
                     if (paused) {
+                        initial = null
                         Thread.sleep(100)
                         continue
                     }
-                    val shot = capture(rb, r)
-                    if (shot.width != img.width || shot.height != img.height) {
-                        restart = true // resolution changed
+                    val shot = initial ?: frame()
+                    initial = null
+                    if (preview != null) {
+                        // 热插拔或重排后丢弃这一帧，避免把旧坐标位置上的其他屏幕发给手机。
+                        check(dev.defaultConfiguration.bounds == r)
+                        if (preview.display != PreviewSpec.VIRTUAL) check(env.defaultScreenDevice == dev)
+                        if (virtual != null) check(env.defaultScreenDevice != virtual && virtual in env.screenDevices &&
+                            virtual.defaultConfiguration.bounds == (r2 ?: r))
+                    }
+                    if (shot.width != srcW || shot.height != srcH) {
+                        restart = true
                         break
                     }
-                    img = shot
-                    val pixels = (img.raster.dataBuffer as DataBufferInt).data
+                    if (!running || paused || restart) continue
+                    val pixels = (shot.raster.dataBuffer as DataBufferInt).data
                     val key = keyFrame
                     keyFrame = false
                     for (f in enc.encode(pixels, key)) {
+                        if (paused || !running || restart) break
                         f.config?.let { send(ch.output, ServerMsg.Frame(ScreenWire.FLAG_CONFIG, f.ptsUs, it)) }
                         if (f.data.isNotEmpty()) send(ch.output, ServerMsg.Frame(if (f.keyFrame) ScreenWire.FLAG_KEY_FRAME else 0, f.ptsUs, f.data))
                     }
@@ -385,9 +509,8 @@ class PcShareServer(
                         frames = 0
                         since = now
                     }
-                    val spent = (System.nanoTime() - start) / 1_000_000
-                    val wait = 1000 / FPS - spent
-                    if (wait > 0) Thread.sleep(wait)
+                    val wait = interval - (System.nanoTime() - start)
+                    if (wait > 0) Thread.sleep(wait / 1_000_000, (wait % 1_000_000).toInt())
                 }
             }
         }
@@ -423,21 +546,27 @@ class PcShareServer(
         }
 
         private fun toScreen(x: Int, y: Int, w: Int, h: Int): Pair<Int, Int>? {
-            if (w <= 0 || h <= 0 || w != videoW || h != videoH) return null
-            val r = bounds
-            return (r.x + x.toDouble() * r.width / w).roundToInt() to (r.y + y.toDouble() * r.height / h).roundToInt()
+            // 旧查看页在边缘四舍五入，允许恰好落在宽度或高度处的触点。
+            return if (preview == null) layout?.point(minOf(x, w - 1), minOf(y, h - 1), w, h)
+            else layout?.point(x, y, w, h)
         }
 
         private fun apply(m: ControlMsg) {
             when (m) {
                 is ControlMsg.KeyFrame -> keyFrame = true
-                is ControlMsg.Pause -> changePaused(m.paused)
-                is ControlMsg.SelectDisplay -> if (m.index != display) {
-                    display = m.index
-                    restart = true
+                // 随心控仅能使用核准的取景范围，也不能从手机解除电脑端暂停。
+                is ControlMsg.Pause -> if (preview == null) changePaused(m.paused)
+                is ControlMsg.SelectDisplay -> if (preview == null && m.index != display) {
+                    synchronized(this) {
+                        releaseDrag()
+                        display = m.index
+                        restart = true
+                    }
                     publish()
                 }
-                else -> if (control) input(m)
+                else -> synchronized(this) {
+                    if (running && control && !paused && !restart && (preview == null || m is ControlMsg.Touch)) input(m)
+                }
             }
         }
 
@@ -445,12 +574,16 @@ class PcShareServer(
             val rb = robot ?: return
             when (m) {
                 is ControlMsg.Touch -> {
-                    val (x, y) = toScreen(m.x, m.y, m.width, m.height) ?: return
+                    if (m.action == ScreenWire.TOUCH_CANCEL) return releaseDrag()
+                    val (x, y) = toScreen(m.x, m.y, m.width, m.height) ?: return releaseDrag()
                     wheelAt = null
                     rb.mouseMove(x, y)
                     when (m.action) {
-                        ScreenWire.TOUCH_DOWN -> rb.mousePress(InputEvent.BUTTON1_DOWN_MASK)
-                        ScreenWire.TOUCH_UP, ScreenWire.TOUCH_CANCEL -> rb.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
+                        ScreenWire.TOUCH_DOWN -> if (!leftDown) {
+                            rb.mousePress(InputEvent.BUTTON1_DOWN_MASK)
+                            leftDown = true
+                        }
+                        ScreenWire.TOUCH_UP -> releaseDrag()
                     }
                 }
                 is ControlMsg.Click -> {

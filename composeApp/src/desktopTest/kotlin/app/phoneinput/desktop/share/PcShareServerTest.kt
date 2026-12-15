@@ -1,6 +1,7 @@
 package app.phoneinput.desktop.share
 
 import app.phoneinput.desktop.screen.H264Decoder
+import app.phoneinput.protocol.PreviewSpec
 import app.phoneinput.protocol.ScreenFrameReader
 import app.phoneinput.protocol.ServerMsg
 import app.phoneinput.secure.SecureChannel
@@ -23,7 +24,7 @@ import kotlin.test.assertTrue
 class PcShareServerTest {
     private fun freePort() = ServerSocket(0).use { it.localPort }
 
-    private class Phone(port: Int, control: Boolean = false, keys: KeyPair? = null) : AutoCloseable {
+    private class Phone(port: Int, control: Boolean = false, keys: KeyPair? = null, preview: PreviewSpec? = null) : AutoCloseable {
         val socket = Socket("127.0.0.1", port).apply { soTimeout = 10_000 }
         override fun close() = socket.close()
         val ch = SecureChannel.handshake(socket.getInputStream(), socket.getOutputStream(), initiator = true)
@@ -32,7 +33,7 @@ class PcShareServerTest {
         private val buf = ByteArray(256 * 1024)
 
         init {
-            ch.output.write(ch.viewerHello("Test phone", control, keys).encode())
+            ch.output.write(ch.viewerHello("Test phone", control, keys).copy(preview = preview).encode())
             ch.output.flush()
         }
 
@@ -53,6 +54,46 @@ class PcShareServerTest {
             Thread.sleep(20)
         }
         error("no request")
+    }
+
+    @Test
+    fun previewCannotReplaceAnUnrelatedRememberedGrantWithoutApproval() {
+        val keys = KeyPairGenerator.getInstance("EC").apply { initialize(256) }.generateKeyPair()
+        val id = QuickSignature.identity(keys.public.encoded)
+        val grant = ViewerGrant("Phone", true, 1, PreviewSpec.VIRTUAL, "selected")
+        val port = freePort()
+        PcShareServer(port, typeText = {}, tapKey = { _, _ -> }, initialViewers = mapOf(id to grant)).use { server ->
+            server.bind()
+            server.start()
+            Phone(port, true, keys, PreviewSpec(PreviewSpec.MAIN, 45, 55)).use { client ->
+                assertIs<ServerMsg.ApprovalRequired>(client.next())
+                val req = waitRequest(server)
+                assertEquals(PreviewSpec.MAIN, req.preview)
+                server.answer(req.id, false, false, 0)
+                assertIs<ServerMsg.Error>(client.next())
+                assertEquals(grant, server.viewers.value[id])
+                assertTrue(server.sessions.value.isEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun dualScopeCanResumeOnMainWithoutGainingControl() {
+        val keys = KeyPairGenerator.getInstance("EC").apply { initialize(256) }.generateKeyPair()
+        val id = QuickSignature.identity(keys.public.encoded)
+        val grant = ViewerGrant("Phone", false, 1, PreviewSpec.BOTH, "selected")
+        val spec = PreviewSpec(PreviewSpec.MAIN, 20, 95)
+        val port = freePort()
+        PcShareServer(port, typeText = {}, tapKey = { _, _ -> }, initialViewers = mapOf(id to grant)).use { server ->
+            server.bind()
+            server.start()
+            Phone(port, true, keys, spec).use { client ->
+                assertEquals(spec, assertIs<ServerMsg.Hello>(client.next()).preview)
+                assertEquals(ServerMsg.State(false, false), client.next())
+                assertTrue(server.requests.value.isEmpty())
+                assertEquals(grant, server.viewers.value[id])
+            }
+        }
     }
 
     @Test

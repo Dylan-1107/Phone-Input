@@ -10,6 +10,7 @@ import app.phoneinput.android.Host
 import app.phoneinput.android.Transport
 import app.phoneinput.android.stream.PhoneIdentity
 import app.phoneinput.protocol.ControlMsg
+import app.phoneinput.protocol.PreviewSpec
 import app.phoneinput.protocol.ScreenFrameReader
 import app.phoneinput.protocol.ScreenWire
 import app.phoneinput.protocol.ServerMsg
@@ -27,6 +28,7 @@ import kotlin.concurrent.thread
 /** The computer's screen on this phone: one connection to [ScreenWire.SCREEN_PORT]. */
 class PcScreenClient(
     private val host: Host, private val deviceName: String, private val context: Context, private val viewerTrust: Boolean,
+    private val preview: PreviewSpec? = null,
 ) : AutoCloseable {
     enum class Stage { Connecting, Waiting, Live, Ended }
 
@@ -70,8 +72,7 @@ class PcScreenClient(
                     end(e.message ?: context.getString(R.string.pc_closed))
                 }
             } finally {
-                runCatching { socket?.close() }
-                releaseCodec()
+                close()
                 if (_state.value.stage != Stage.Ended) end(context.getString(R.string.pc_stopped))
             }
         }
@@ -87,18 +88,22 @@ class PcScreenClient(
         }
         val s = Socket()
         socket = s
+        // 组件可能在网络线程真正启动之前就已经离开前台。
+        if (closed) return
         s.tcpNoDelay = true
+        s.soTimeout = 15_000
         try {
             s.connect(InetSocketAddress(address, ScreenWire.SCREEN_PORT), 5_000)
         } catch (e: IOException) {
             throw IOException(context.getString(R.string.pc_unreachable))
         }
         val ch = SecureChannel.handshake(s.getInputStream(), s.getOutputStream(), initiator = true)
+        s.soTimeout = 0
         out = ch.output
         // 老电脑不会发送核码通知，沿用原来的双端手动确认流程。
         val hello = ch.viewerHello(deviceName, control = true, keys = if (viewerTrust) PhoneIdentity.keys else null)
         if (hello.publicKey.isEmpty()) _state.update { it.copy(stage = Stage.Waiting, code = ch.code) }
-        send(hello)
+        send(if (preview == null) hello else hello.copy(preview = preview))
 
         val reader = ScreenFrameReader()
         val buf = ByteArray(256 * 1024)
@@ -108,7 +113,14 @@ class PcScreenClient(
             for ((type, payload) in reader.feed(buf, 0, n)) {
                 when (val m = ServerMsg.decode(type, payload)) {
                     ServerMsg.ApprovalRequired -> _state.update { it.copy(stage = Stage.Waiting, code = ch.code) }
-                    is ServerMsg.Hello -> _state.update { it.copy(stage = Stage.Live, computer = m.model, code = "") }
+                    is ServerMsg.Hello -> {
+                        // 旧电脑会忽略握手扩展；不能把它发来的默认屏误标为虚拟屏或双屏。
+                        if (preview != null && m.preview != preview) {
+                            end("电脑端不支持随心控预览，请更新电脑端")
+                            return
+                        }
+                        _state.update { it.copy(stage = Stage.Live, computer = m.model, code = "") }
+                    }
                     is ServerMsg.State -> _state.update { it.copy(control = m.control, paused = m.paused) }
                     is ServerMsg.Displays -> _state.update { it.copy(displays = m.displays, display = m.current) }
                     is ServerMsg.VideoSize -> {
@@ -169,6 +181,7 @@ class PcScreenClient(
     }
 
     private fun startCodecLocked(requestKeyFrame: Boolean = true) {
+        if (closed) return
         val s = surface ?: return
         val st = _state.value
         val csd = config
@@ -180,6 +193,7 @@ class PcScreenClient(
             val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, st.videoWidth, st.videoHeight)
             format.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
             val c = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            codec = c
             c.configure(format, s, null, 0)
             c.start()
             val i = c.dequeueInputBuffer(100_000)
@@ -187,12 +201,16 @@ class PcScreenClient(
                 c.getInputBuffer(i)!!.apply { clear(); put(csd) }
                 c.queueInputBuffer(i, 0, csd.size, 0, MediaCodec.BUFFER_FLAG_CODEC_CONFIG)
             }
-            codec = c
             needKeyFrame = true
             drainThread = thread(name = "pm-pc-drain", isDaemon = true) { drain(c) }
             if (requestKeyFrame) send(ControlMsg.KeyFrame)
         } catch (e: Exception) {
             Log.w(TAG, "Couldn't start the decoder", e)
+            releaseCodecLocked()
+            if (preview != null) {
+                end("手机无法解码当前画面，请调低画质后重试")
+                close()
+            }
         }
     }
 
@@ -222,14 +240,16 @@ class PcScreenClient(
 
     /** Sends one message to the computer, off the caller's thread if it's the UI. */
     fun send(msg: ControlMsg) {
-        val o = out ?: return
-        sender.execute {
-            try {
-                synchronized(o) {
+        synchronized(sender) {
+            if (closed) return
+            val o = out ?: return
+            sender.execute {
+                try {
                     o.write(msg.encode())
                     o.flush()
+                } catch (_: IOException) {
+                    runCatching { socket?.close() }
                 }
-            } catch (_: IOException) {
             }
         }
     }
@@ -237,9 +257,11 @@ class PcScreenClient(
     private val sender = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "pm-pc-send").apply { isDaemon = true } }
 
     override fun close() {
-        closed = true
+        synchronized(sender) {
+            closed = true
+            sender.shutdownNow()
+        }
         runCatching { socket?.close() }
-        sender.shutdown()
         releaseCodec()
     }
 

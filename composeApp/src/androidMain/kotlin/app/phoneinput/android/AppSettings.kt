@@ -125,6 +125,18 @@ class AppSettings private constructor(context: Context) {
 
     /** Keyboard: true sends each key as typed; false sends the line on Enter. */
     val liveTyping = BoolPref("liveTyping", true)
+    val suixinKeyboard = BoolPref("suixinKeyboard", false)
+    val previewFps = FloatPref("previewFps", 24f, 1f..60f)
+    val previewQuality = FloatPref("previewQuality", 75f, 1f..100f)
+    var previewMode: Int
+        get() = prefs.getInt("previewMode", 0)
+        set(value) { prefs.edit().putInt("previewMode", value).apply() }
+
+    // 槽位按地址绑定，不随最近连接顺序变化，也不改原来的设备名。
+    fun computerKey(slot: Int): String? = prefs.getString("suixinComputer$slot", null)
+    fun bindComputer(slot: Int, host: Host) {
+        prefs.edit().putString("suixinComputer$slot", host.key).apply()
+    }
     val keyHaptics = BoolPref("keyHaptics", true)
 
     /** Vibrate for mute, switches, mode changes, slider ends and connect / disconnect. */

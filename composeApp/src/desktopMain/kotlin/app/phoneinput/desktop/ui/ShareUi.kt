@@ -39,6 +39,7 @@ import app.phoneinput.desktop.DesktopController
 import app.phoneinput.desktop.DesktopState
 import app.phoneinput.desktop.share.ShareRequest
 import app.phoneinput.desktop.share.ShareSession
+import app.phoneinput.protocol.PreviewSpec
 import app.phoneinput.ui.components.AccentButton
 import app.phoneinput.ui.components.IconTile
 import app.phoneinput.ui.components.OutlineButton
@@ -63,7 +64,8 @@ fun ShareCards(state: DesktopState, controller: DesktopController) {
 @Composable
 private fun ShareRequestCard(req: ShareRequest, state: DesktopState, controller: DesktopController) {
     var control by remember { mutableStateOf(false) }
-    var display by remember { mutableIntStateOf(0) }
+    val needsVirtual = req.preview == PreviewSpec.VIRTUAL || req.preview == PreviewSpec.BOTH
+    var display by remember { mutableIntStateOf(if (needsVirtual) -1 else 0) }
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(PmRadius.Tile)).background(PmColors.IrisBg)
             .border(1.dp, PmColors.IrisLine, RoundedCornerShape(PmRadius.Tile))
@@ -86,7 +88,17 @@ private fun ShareRequestCard(req: ShareRequest, state: DesktopState, controller:
                 modifier = Modifier.clip(RoundedCornerShape(PmRadius.Control)).background(PmColors.Bg.copy(alpha = 0.6f)).padding(horizontal = 12.dp, vertical = 6.dp),
             )
         }
-        if (state.displays.size > 1) {
+        if (req.preview != null) {
+            val prompt = when (req.preview) {
+                PreviewSpec.MAIN -> "随心控将显示主屏"
+                PreviewSpec.VIRTUAL -> "随心控将显示虚拟屏，请指定对应的扩展屏"
+                else -> "随心控可单独或并列显示主屏与虚拟屏，请指定对应的扩展屏"
+            }
+            Text(prompt, color = PmColors.Text, fontSize = 13.sp)
+            req.candidates.forEach { d ->
+                Chip(stringResource(Res.string.sharing_display, d.name, d.width, d.height), selected = display == d.index) { display = d.index }
+            }
+        } else if (state.displays.size > 1) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(Res.string.sharing_show), color = PmColors.TextMuted, fontSize = 13.sp)
                 state.displays.forEach { d ->
@@ -106,7 +118,7 @@ private fun ShareRequestCard(req: ShareRequest, state: DesktopState, controller:
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End), modifier = Modifier.fillMaxWidth()) {
             OutlineButton(stringResource(Res.string.common_dont_allow), onClick = { controller.answerShare(req.id, false, false, 0) }, height = 40.dp, borderColor = PmColors.IrisLine)
-            AccentButton(stringResource(Res.string.common_allow), onClick = { controller.answerShare(req.id, true, control, display) }, height = 40.dp, container = PmColors.Iris, content = PmColors.OnIris)
+            AccentButton(stringResource(Res.string.common_allow), onClick = { controller.answerShare(req.id, true, control, display) }, enabled = display >= 0, height = 40.dp, container = PmColors.Iris, content = PmColors.OnIris)
         }
     }
 }

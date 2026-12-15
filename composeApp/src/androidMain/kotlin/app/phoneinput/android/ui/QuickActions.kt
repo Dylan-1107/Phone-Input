@@ -3,6 +3,7 @@ package app.phoneinput.android.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -68,25 +69,26 @@ private val icons = listOf(
 private val shortcuts = listOf("Ctrl+C", "Ctrl+V", "Alt+Tab", "Win+D", "PrintScreen", "Win+L")
 
 @Composable
-internal fun QuickActionsBlock(store: QuickActionStore, stream: StreamUiState, modifier: Modifier) {
+internal fun QuickActionsBlock(store: QuickActionStore, stream: StreamUiState, modifier: Modifier, compact: Boolean = false) {
     val saved by store.state.collectAsState()
     val connected = stream.link == LinkState.Live || stream.link == LinkState.Standby
     var editing by rememberSaveable { mutableStateOf<Int?>(null) }
     var failure by remember { mutableStateOf<Packet.QuickReply?>(null) }
     val hint = if (stream.inputAccess == InputAccess.Allowed) Res.string.quick_long_press else Res.string.connection_asks_computer_first
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        if (!compact) Row(verticalAlignment = Alignment.CenterVertically) {
             SectionLabel(stringResource(Res.string.connection_quick_actions), Modifier.weight(1f).padding(start = 4.dp))
             Text(stringResource(hint), color = PmColors.TextMuted, fontSize = 12.sp, modifier = Modifier.widthIn(max = 164.dp))
         }
-        repeat(2) { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                repeat(3) { column ->
-                    val index = row * 3 + column
+        val columns = if (compact) 6 else 3
+        repeat(6 / columns) { row ->
+            Row(if (compact) Modifier.horizontalScroll(rememberScrollState()) else Modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                repeat(columns) { column ->
+                    val index = row * columns + column
                     val icon = icons[index]
                     val label = stringResource(icon.label)
                     val action = saved[index] ?: remember(label) { QuickAction(label, icon.id, QuickKind.Shortcut, shortcuts[index]) }
-                    QuickTile(action, connected, Modifier.weight(1f), { editing = index }, { failure = it })
+                    QuickTile(action, connected, if (compact) Modifier else Modifier.weight(1f), { editing = index }, { failure = it }, compact)
                     if (editing == index) ActionEditor(action, onDismiss = { editing = null }) {
                         store.save(index, it)
                         editing = null
@@ -102,7 +104,7 @@ internal fun QuickActionsBlock(store: QuickActionStore, stream: StreamUiState, m
 }
 
 @Composable
-private fun QuickTile(action: QuickAction, connected: Boolean, modifier: Modifier, edit: () -> Unit, feedback: (Packet.QuickReply?) -> Unit) {
+private fun QuickTile(action: QuickAction, connected: Boolean, modifier: Modifier, edit: () -> Unit, feedback: (Packet.QuickReply?) -> Unit, compact: Boolean) {
     val scope = rememberCoroutineScope()
     var pending by remember { mutableStateOf(false) }
     var success by remember { mutableStateOf<Boolean?>(null) }
@@ -114,14 +116,7 @@ private fun QuickTile(action: QuickAction, connected: Boolean, modifier: Modifie
     val image = icons.firstOrNull { it.id == action.icon }?.image
     val initial = remember(action.name) { initial(action.name) }
     val editLabel = stringResource(Res.string.quick_edit)
-    PmTile(
-        onClick = null, modifier = modifier.heightIn(min = 78.dp),
-        background = when (success) { true -> PmColors.AccentBg; false -> PmColors.DangerBg; null -> PmColors.Surface },
-        border = if (success == null) PmColors.Border else tint,
-        radius = 20.dp, padding = PaddingValues(0.dp),
-    ) {
-        Column(
-            Modifier.fillMaxWidth().heightIn(min = 78.dp).combinedClickable(
+    val touch = Modifier.combinedClickable(
                 enabled = connected && !pending, role = Role.Button, onLongClickLabel = editLabel, onLongClick = edit,
                 onClick = {
                     if (!pending) {
@@ -137,7 +132,25 @@ private fun QuickTile(action: QuickAction, connected: Boolean, modifier: Modifie
                         }
                     }
                 },
-            ).padding(6.dp),
+            )
+    val background = when (success) { true -> PmColors.AccentBg; false -> PmColors.DangerBg; null -> PmColors.Surface }
+    if (compact) {
+        Row(modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(50)).background(background).then(touch).padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (pending) CircularProgressIndicator(Modifier.size(16.dp), color = tint, strokeWidth = 2.dp)
+            else (when (success) { true -> PmIcons.Check; false -> PmIcons.Alert; null -> image })?.let {
+                Icon(it, null, Modifier.size(16.dp), tint = tint)
+            }
+            Text(action.name, Modifier.widthIn(max = 128.dp), color = PmColors.Text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    } else PmTile(
+        onClick = null, modifier = modifier.heightIn(min = 78.dp),
+        background = background,
+        border = if (success == null) PmColors.Border else tint,
+        radius = 20.dp, padding = PaddingValues(0.dp),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().heightIn(min = 78.dp).then(touch).padding(6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
         ) {
