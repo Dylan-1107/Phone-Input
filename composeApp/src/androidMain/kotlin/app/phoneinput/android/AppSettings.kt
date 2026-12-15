@@ -101,6 +101,8 @@ class AppSettings private constructor(context: Context) {
     val keepScreenOn = BoolPref("keepScreenOn", false)
     val floatingMic = BoolPref("floatingMic", false)
     val floatingRight = BoolPref("floatingRight", true)
+    // -1 表示贴边，沿用旧版保存的左右侧。自由停放时保存球心横向比例。
+    val floatingX = FloatPref("floatingX", -1f, -1f..1f)
     val floatingHeight = FloatPref("floatingHeight", 0.35f, 0f..1f)
 
     /** Mic and speaker as they were when the last session ended ("Restore what was on"). */

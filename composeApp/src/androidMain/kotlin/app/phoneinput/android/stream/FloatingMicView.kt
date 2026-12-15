@@ -18,6 +18,9 @@ internal open class FloatingMicView(context: Context) : View(context) {
     private var disabled = false
     private var live = false
     private var started = 0L
+    private var lastFrame = 0L
+    private var waveStart = 0f
+    private var voice = 0f
     private var radius = 0
     private var cx = 0
     private var cy = 0
@@ -25,6 +28,8 @@ internal open class FloatingMicView(context: Context) : View(context) {
     private var visibleHeight = 0
     private var artLeft = 0
     private var artRight = 0
+    private var hitLeft = 0
+    private var hitRight = 0
     private var edgeHitTarget = false
     private val circle = Path()
     private val clip = Region()
@@ -35,14 +40,24 @@ internal open class FloatingMicView(context: Context) : View(context) {
         if (this.disabled == disabled && this.live == live) return
         this.disabled = disabled
         this.live = live
-        if (live) started = SystemClock.uptimeMillis()
+        if (live) {
+            started = SystemClock.uptimeMillis()
+            lastFrame = started
+            waveStart = 0f
+            voice = 0f
+        }
         invalidate()
     }
 
     fun position(frame: FloatingMicFrame) {
         if (cx == frame.localCenterX && cy == frame.localCenterY && visibleWidth == frame.width &&
             visibleHeight == frame.height && radius == frame.radius && edgeHitTarget == frame.edgeHitTarget &&
-            artLeft == frame.artLeft && artRight == frame.artRight) return
+            artLeft == frame.artLeft && artRight == frame.artRight &&
+            hitLeft == frame.hitLeft && hitRight == frame.hitRight) return
+        val touchChanged = cx != frame.localCenterX || cy != frame.localCenterY || radius != frame.radius ||
+            edgeHitTarget != frame.edgeHitTarget || hitLeft != frame.hitLeft || hitRight != frame.hitRight
+        hitLeft = frame.hitLeft
+        hitRight = frame.hitRight
         radius = frame.radius
         cx = frame.localCenterX
         cy = frame.localCenterY
@@ -51,7 +66,7 @@ internal open class FloatingMicView(context: Context) : View(context) {
         artLeft = frame.artLeft
         artRight = frame.artRight
         edgeHitTarget = frame.edgeHitTarget
-        if (isAttachedToWindow && width == visibleWidth && height == visibleHeight) updateTouches()
+        if (touchChanged && isAttachedToWindow && width == visibleWidth && height == visibleHeight) updateTouches()
         invalidate()
     }
 
@@ -60,13 +75,13 @@ internal open class FloatingMicView(context: Context) : View(context) {
         updateTouches()
     }
 
-    /** 用布局后的本地坐标声明豁免。贴边整窗可点，展开后仍让圆角和光晕透传。 */
+    /** 贴边只保留一个球径的方形热区，透明画布不拦截触摸或返回手势。 */
     private fun updateTouches() {
+        val top = (cy - radius).coerceAtLeast(0)
+        val bottom = (cy + radius).coerceAtMost(height)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val left = if (edgeHitTarget) 0 else (cx - radius).coerceAtLeast(0)
-            val top = (cy - radius).coerceAtLeast(0)
-            val right = if (edgeHitTarget) width else (cx + radius).coerceAtMost(width)
-            val bottom = (cy + radius).coerceAtMost(height)
+            val left = hitLeft
+            val right = hitRight
             if (gestureExclusion.left != left || gestureExclusion.top != top ||
                 gestureExclusion.right != right || gestureExclusion.bottom != bottom) {
                 // 不原地修改已交给系统的矩形，否则新旧列表可能比较相等。
@@ -76,7 +91,7 @@ internal open class FloatingMicView(context: Context) : View(context) {
         }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         if (edgeHitTarget) {
-            touches.set(0, 0, width, height)
+            touches.set(hitLeft, top, hitRight, bottom)
         } else {
             circle.rewind()
             circle.addCircle(cx.toFloat(), cy.toFloat(), radius.toFloat(), Path.Direction.CW)
@@ -89,13 +104,25 @@ internal open class FloatingMicView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         val scale = radius / 28f
         val animate = live && ValueAnimator.areAnimatorsEnabled()
-        val seconds = if (animate) (SystemClock.uptimeMillis() - started) / 1000f else 0.42f
-        val offset = if (live) 0f else ((artLeft + artRight) / 2f - cx) / scale
+        val now = if (animate) SystemClock.uptimeMillis() else started
+        val seconds = if (animate) (now - started) / 1000f else FloatingMicArt.WAVE_SECONDS
+        if (animate) {
+            // 用真实帧间隔平滑电平，快起慢落，避免高刷屏上抖动。
+            val target = ((StreamController.state.value.levelDb + 52f) / 36f).coerceIn(0f, 1f)
+            val tau = if (target > voice) 42f else 180f
+            voice += (target - voice) * (1f - kotlin.math.exp((lastFrame - now) / tau))
+            lastFrame = now
+            // 每次收音先起一圈，上一圈消散后有声音才续波。
+            if (seconds - waveStart >= FloatingMicArt.WAVE_SECONDS && target > 0.2f) waveStart = seconds
+        }
+        val waveAge = if (animate) seconds - waveStart else FloatingMicArt.WAVE_SECONDS
+        // 光晕占整张画布，音波仍对齐可见的半球。
+        val offset = if (edgeHitTarget) ((hitLeft + hitRight) / 2f - cx) / (2f * scale) else 0f
         canvas.save()
         canvas.clipRect(artLeft, 0, artRight, visibleHeight)
         canvas.translate(cx.toFloat(), cy.toFloat())
         canvas.scale(scale, scale)
-        holder.drawInto(canvas) { art.draw(this, offset, disabled, live, seconds) }
+        holder.drawInto(canvas) { art.draw(this, offset, disabled, live, seconds, voice, waveAge) }
         canvas.restore()
         if (animate) postInvalidateOnAnimation()
     }

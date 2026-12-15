@@ -14,7 +14,7 @@
     <string name="float_mic_blocked">Microphone access is off in system settings</string>
     <string name="float_recording">Recording. Release to stop.</string>
     <string name="float_hold">Hold to speak</string>
-    <string name="float_expand">Tap to expand the microphone</string>
+    <string name="float_expand">Hold to speak, tap or drag out to expand</string>
     <string name="native_screen_ask_channel">Screen sharing</string>
     <string name="native_screen_ask_channel_description">When a computer asks to show this phone\'s screen</string>
     <string name="native_screen_ask_text">Open PhoneInput to allow or decline.</string>

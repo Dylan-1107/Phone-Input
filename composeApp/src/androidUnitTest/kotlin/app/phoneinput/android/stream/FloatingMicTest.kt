@@ -221,7 +221,7 @@ class FloatingMicTest {
             frame.y = y
             assertEquals(56, frame.width)
             assertEquals(28, frame.localCenterX)
-            assertEquals(right, FloatingMicGesture.dockRight(frame.centerX, frame.screenWidth))
+            assertEquals(if (right) 320 else 40, frame.centerX)
             val xCenter = frame.left + frame.width / 2
             val yCenter = frame.top + frame.height / 2
             frame.live = true
@@ -234,6 +234,30 @@ class FloatingMicTest {
             frame.live = false
             assertEquals(56, frame.width)
             assertEquals(56, frame.height)
+        }
+    }
+
+    @Test fun reservedGlowKeepsSurfaceStableAndHitAreaSmall() {
+        val frame = FloatingMicFrame(1220, 2400, 85, 634, reserveGlow = true)
+        for (x in listOf(0, 121, 610, 1023, 1099, 1220)) for (y in listOf(0, 800, frame.maxY)) {
+            frame.centerX = x
+            frame.y = y
+            frame.dockRight = x > 610
+            frame.dockProgress = if (x == 0 || x == 1220) 1f else 0f
+            val left = frame.left
+            val top = frame.top
+            for (live in listOf(false, true, false)) {
+                frame.live = live
+                assertEquals(1220, frame.width)
+                assertEquals(1268, frame.height)
+                assertEquals(left, frame.left)
+                assertEquals(top, frame.top)
+                assertEquals(x, left + frame.localCenterX)
+                assertEquals(y + 103, top + frame.localCenterY)
+                assertEquals(170, frame.hitRight - frame.hitLeft)
+                assertEquals((x - 85).coerceIn(0, 1050), left + frame.hitLeft)
+                if (!live) assertEquals(if (frame.edgeHitTarget) 85 else 170, frame.artRight - frame.artLeft)
+            }
         }
     }
 
@@ -250,8 +274,6 @@ class FloatingMicTest {
         assertEquals(320, frame.left + frame.width)
         assertEquals(28, frame.width)
         assertEquals(0f, FloatingMicGesture.fraction(frame.y, frame.maxY))
-        assertFalse(FloatingMicGesture.dockRight(159, frame.screenWidth))
-        assertTrue(FloatingMicGesture.dockRight(160, frame.screenWidth))
     }
 
     @Test fun jitterDoesNotInterruptTheHoldButCrossingSlopReleasesExactlyOnce() {
@@ -292,9 +314,95 @@ class FloatingMicTest {
         assertEquals(1, starts)
     }
 
-    @Test fun dragSnapsToNearestSideAndRestoresRelativeHeight() {
-        assertFalse(FloatingMicGesture.dockRight(149, 300))
-        assertTrue(FloatingMicGesture.dockRight(151, 300))
+    @Test fun slowDropDocksOnlyWhenTheCircleReachesEitherEdge() {
+        val frame = FloatingMicFrame(1220, 2400, 85, 634)
+        for (x in listOf(0, 85, 86, 610, 1134, 1135, 1220)) {
+            frame.centerX = x
+            val expected = when (x) {
+                0, 85 -> false
+                1135, 1220 -> true
+                else -> null
+            }
+            assertEquals(expected, frame.dockRightOnRelease(0f, 0f, 3.05f))
+        }
+    }
+
+    @Test fun fastHorizontalReleasesSnapInTheFlingDirection() {
+        val frame = FloatingMicFrame(360, 800, 28, 88)
+        for (density in listOf(1f, 488f / 160f)) {
+            frame.centerX = 180
+            assertNull(frame.dockRightOnRelease(799f * density, 0f, density))
+            assertNull(frame.dockRightOnRelease(-900f * density, 1000f * density, density))
+            frame.centerX = 350
+            assertEquals(false, frame.dockRightOnRelease(-800f * density, 0f, density))
+            frame.centerX = 10
+            assertEquals(true, frame.dockRightOnRelease(1200f * density, -500f * density, density))
+        }
+    }
+
+    @Test fun dockedHoldStartsOnceAndStopsOnReleaseCancelOrDrag() {
+        for (end in listOf("up", "cancel", "drag")) {
+            val calls = mutableListOf<Boolean>()
+            val gesture = FloatingMicGesture({ calls.add(true) }, { calls.add(false) })
+            gesture.down(MicAvailability.Ready)
+            assertFalse(gesture.beginDrag(2f, -2f, 8, 1f))
+            assertTrue(calls.isEmpty())
+            repeat(2) { gesture.holdDocked() }
+            assertEquals(Stage.Holding, gesture.stage)
+            assertEquals(listOf(true), calls)
+            when (end) {
+                "up" -> gesture.up(900)
+                "cancel" -> gesture.cancel()
+                "drag" -> assertTrue(gesture.beginDrag(-40f, 0f, 8, 1f))
+            }
+            assertEquals(listOf(true, false), calls)
+            gesture.up()
+            gesture.holdDocked()
+            assertEquals(Stage.Docked, gesture.stage)
+            assertEquals(listOf(true, false), calls)
+        }
+    }
+
+    @Test fun pendingHoldCannotStartAfterTapDragInterruptionOrLatePermission() {
+        val gesture = FloatingMicGesture({ error("误开麦") }, { error("多余松键") })
+        for (state in MicAvailability.entries) {
+            gesture.down(state)
+            if (state == MicAvailability.Ready) gesture.disarmHold()
+            gesture.holdDocked()
+            gesture.cancel()
+        }
+        gesture.down(MicAvailability.Ready)
+        gesture.up(70)
+        gesture.holdDocked()
+        assertEquals(Stage.Expanded, gesture.stage)
+        gesture.timeout()
+        gesture.down(MicAvailability.Ready)
+        assertFalse(gesture.beginDrag(12f, 0f, 8, 1f))
+        gesture.holdDocked()
+        assertTrue(gesture.beginDrag(25f, 0f, 8, 1f))
+        gesture.holdDocked()
+        gesture.cancel()
+        gesture.down(MicAvailability.Ready)
+        gesture.cancel()
+        gesture.holdDocked()
+    }
+
+    @Test fun freeCircleStaysVisibleAndRespondsToHoldAfterIdle() {
+        val frame = FloatingMicFrame(360, 800, 28, 88)
+        assertEquals(28, frame.freeX(0f))
+        assertEquals(332, frame.freeX(1f))
+        assertEquals(133, frame.freeX(FloatingMicGesture.fraction(133, 360)))
+        val hold = MicHold { true }
+        val gesture = FloatingMicGesture(hold::begin, hold::end)
+        gesture.timeout()
+        assertNull(hold.current)
+        gesture.down(MicAvailability.Ready, free = true)
+        assertNotNull(hold.current)
+        gesture.up()
+        assertNull(hold.current)
+    }
+
+    @Test fun restoresRelativeHeight() {
         assertEquals(0.75f, FloatingMicGesture.fraction(600, 800))
         assertEquals(0f, FloatingMicGesture.fraction(-10, 800))
         assertEquals(1f, FloatingMicGesture.fraction(810, 800))

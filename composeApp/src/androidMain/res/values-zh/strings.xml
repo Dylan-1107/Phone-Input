@@ -14,7 +14,7 @@
     <string name="float_mic_blocked">系统已关闭麦克风访问</string>
     <string name="float_recording">正在收音，松手即停</string>
     <string name="float_hold">按住说话</string>
-    <string name="float_expand">轻点展开麦克风</string>
+    <string name="float_expand">按住说话，轻点或拖出展开</string>
     <string name="native_screen_ask_channel">屏幕共享</string>
     <string name="native_screen_ask_channel_description">电脑请求查看手机屏幕时通知你</string>
     <string name="native_screen_ask_text">打开 PhoneInput 以允许或拒绝。</string>
