@@ -328,6 +328,13 @@ class StreamServer(
         }
     }
 
+    internal fun allowsAttachment(identity: String): Boolean = synchronized(lock) {
+        sessions.values.any {
+            it.clientId == identity && it.control == InputAccess.Allowed &&
+                clock() - it.lastSeenMs <= PhoneInputProtocol.HOST_SESSION_TIMEOUT_MS
+        }
+    }
+
     private fun onQuick(p: Packet.QuickRequest, from: Peer) {
         val s = sessions[p.sessionId] ?: return
         if (s.peer != from) return

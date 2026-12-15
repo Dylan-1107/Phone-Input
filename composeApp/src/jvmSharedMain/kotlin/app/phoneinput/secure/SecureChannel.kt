@@ -75,6 +75,32 @@ class SecureChannel private constructor(
         return QuickSignature.identity(key)
     }
 
+    // 与查看桌面的签名分域，任何一端都不能把查看握手转作文件上传授权。
+    private fun Signature.bindAttachment() {
+        update("PhoneInput LocalSend v2".toByteArray())
+        update(transcript)
+    }
+
+    internal fun attachmentProof(keys: KeyPair): ByteArray {
+        val signer = Signature.getInstance("SHA256withECDSA")
+        signer.initSign(keys.private)
+        signer.bindAttachment()
+        val key = keys.public.encoded
+        return byteArrayOf(key.size.toByte()) + key + signer.sign()
+    }
+
+    internal fun verifyAttachment(proof: ByteArray): String {
+        require(proof.size in 2..512)
+        val end = 1 + (proof[0].toInt() and 255)
+        require(end < proof.size)
+        val key = proof.copyOfRange(1, end)
+        val verifier = Signature.getInstance("SHA256withECDSA")
+        verifier.initVerify(KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(key)))
+        verifier.bindAttachment()
+        if (!verifier.verify(proof, end, proof.size - end)) throw IOException("附件签名无效")
+        return QuickSignature.identity(key)
+    }
+
     companion object {
         private val MAGIC = byteArrayOf('P'.code.toByte(), 'I'.code.toByte(), 'S'.code.toByte(), 'C'.code.toByte())
         private const val VERSION = 1

@@ -24,6 +24,7 @@ import app.phoneinput.desktop.net.UsbStatus
 import app.phoneinput.desktop.screen.ScreenController
 import app.phoneinput.desktop.share.DisplayChoice
 import app.phoneinput.desktop.share.PcShareServer
+import app.phoneinput.desktop.share.receiveAttachment
 import app.phoneinput.desktop.share.ShareRequest
 import app.phoneinput.desktop.share.ShareSession
 import app.phoneinput.desktop.share.ViewerGrant
@@ -194,6 +195,7 @@ class DesktopController : AutoCloseable {
             injector?.scroll(h, v)
             injector != null
         },
+        onAttachment = { channel, proof -> receiveAttachment(channel, proof, server::allowsAttachment) },
         onSource = { conn -> screen.openBasic(conn) },
     )
     private val bluetooth = BluetoothBridge(server, HostInfo.os, "PhoneInput on $hostName") { status -> _state.update { it.copy(bluetooth = status) } }

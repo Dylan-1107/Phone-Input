@@ -8,6 +8,7 @@ import app.phoneinput.protocol.ScreenFrameReader
 import app.phoneinput.protocol.ScreenWire
 import app.phoneinput.protocol.ServerMsg
 import app.phoneinput.secure.SecureChannel
+import app.phoneinput.transfer.ATTACHMENT
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -98,6 +99,7 @@ class PcShareServer(
     private val scrollWheel: (h: Int, v: Int) -> Boolean = { _, _ -> false },
     initialViewers: Map<String, ViewerGrant> = emptyMap(),
     private val saveViewer: (String, ViewerGrant?) -> Unit = { _, _ -> },
+    private val onAttachment: ((SecureChannel, ByteArray) -> Unit)? = null,
     private val onSource: (SourceConnection) -> Unit = { it.close() },
 ) : AutoCloseable {
     private val _requests = MutableStateFlow<List<ShareRequest>>(emptyList())
@@ -166,6 +168,11 @@ class PcShareServer(
             val ch = SecureChannel.handshake(socket.getInputStream(), socket.getOutputStream(), initiator = false)
             val reader = ScreenFrameReader()
             val first = readOne(ch.input, reader) ?: return
+            if (first.first == ATTACHMENT) {
+                socket.soTimeout = 30_000
+                onAttachment?.invoke(ch, first.second)
+                return
+            }
             when (val hello = ControlMsg.decode(first.first, first.second)) {
                 is ControlMsg.ViewHello -> viewer(socket, ch, reader, hello)
                 is ControlMsg.SourceHello -> {

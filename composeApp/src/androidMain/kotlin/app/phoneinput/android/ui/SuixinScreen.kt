@@ -34,6 +34,7 @@ import app.phoneinput.android.*
 import app.phoneinput.android.stream.LinkState
 import app.phoneinput.android.stream.StreamController
 import app.phoneinput.android.stream.StreamUiState
+import app.phoneinput.protocol.InputAccess
 import app.phoneinput.ui.components.BarIconButton
 import app.phoneinput.ui.components.NavRow
 import app.phoneinput.ui.icons.PmIcons
@@ -123,7 +124,8 @@ internal fun SuixinScreen(stream: StreamUiState, settings: AppSettings, switchin
                     BarIconButton(if (expanded) PmIcons.ChevronUp else PmIcons.ChevronDown,
                         if (expanded) "折叠预览" else "展开预览", { expanded = !expanded })
                     BarIconButton(PmIcons.Sliders, "预览设置", { tuning = true })
-                    if (keyboard) KeyChip(if (live) "实时" else "回车发送", { settings.liveTyping.set(!live) }, active = live, height = 40.dp)
+                    AttachmentButton(host, deviceName, stream.inputAccess == InputAccess.Allowed)
+                    if (keyboard) KeyChip(if (live) "实时" else "回车", { settings.liveTyping.set(!live) }, active = live, height = 40.dp)
                     Spacer(Modifier.weight(1f))
                     KeyChip(if (keyboard) "语音" else "键盘", {
                         if (keyboard) ime?.hide() else StreamController.releasePageMic()
