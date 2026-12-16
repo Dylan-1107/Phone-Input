@@ -70,6 +70,10 @@ private val icons = listOf(
     ActionIcon("speaker", PmIcons.Speaker, Res.string.common_speaker),
     ActionIcon("settings", PmIcons.Sliders, Res.string.common_settings),
     ActionIcon("mic", PmIcons.Mic, Res.string.common_microphone),
+    ActionIcon("orca", PmIcons.Orca, Res.string.quick_program),
+    ActionIcon("chrome", PmIcons.Chrome, Res.string.quick_program),
+    ActionIcon("codex", PmIcons.Codex, Res.string.quick_program),
+    ActionIcon("magpie", PmIcons.Magpie, Res.string.quick_program),
     ActionIcon("", null, Res.string.quick_initial),
 )
 private val shortcuts = listOf("Ctrl+C", "Ctrl+V", "Alt+Tab", "Win+D", "PrintScreen", "Win+L")
@@ -170,7 +174,13 @@ private fun QuickTile(action: QuickAction, connected: Boolean, modifier: Modifie
         false -> PmColors.Danger
         null -> if (connected) PmColors.Iris else PmColors.TextFaint
     }
-    val image = icons.firstOrNull { it.id == action.icon }?.image
+    val image = icons.firstOrNull { it.id == action.icon }?.image ?: when (action.name.lowercase()) {
+        "orca" -> PmIcons.Orca
+        "chrome" -> PmIcons.Chrome
+        "codex" -> PmIcons.Codex
+        "magpie" -> PmIcons.Magpie
+        else -> null
+    }
     val initial = remember(action.name) { initial(action.name) }
     val editLabel = stringResource(Res.string.quick_edit)
     val touch = Modifier.combinedClickable(

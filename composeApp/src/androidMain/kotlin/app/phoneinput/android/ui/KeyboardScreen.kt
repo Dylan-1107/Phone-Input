@@ -183,13 +183,9 @@ internal fun KeyboardPanel(stream: StreamUiState, settings: AppSettings, wide: B
     if (onVoice != null) {
         val visible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                typingField(Modifier.weight(1f).height(48.dp).background(ControlCard, Capsule).border(1.dp, ControlLine, Capsule)
-                    .clip(Capsule).clickable { focus.requestFocus(); ime?.show() }.padding(horizontal = 16.dp))
-                ModeButton("语音", PmIcons.Mic, onVoice)
-            }
+            typingField(Modifier.fillMaxWidth().height(48.dp).background(ControlCard, Capsule).border(1.dp, ControlLine, Capsule)
+                .clip(Capsule).clickable { focus.requestFocus(); ime?.show() }.padding(horizontal = 16.dp))
             if (!wide) {
-                ControlActions(settings.quickActions)
                 if (!visible) TouchpadSurface(settings, Modifier.weight(1f).fillMaxWidth(), surface = ControlCard, outline = ControlLine)
                 else androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
             }

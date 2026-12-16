@@ -136,6 +136,9 @@ class AppSettings private constructor(context: Context) {
     /** Keyboard: true sends each key as typed; false sends the line on Enter. */
     val liveTyping = BoolPref("liveTyping", true)
     val suixinKeyboard = BoolPref("suixinKeyboard", false)
+    val suixinShowStats = BoolPref("suixinShowStats", true)
+    val suixinOverlayOpacity = FloatPref("suixinOverlayOpacity", 0.58f, 0.2f..1f)
+    val suixinControlSize = FloatPref("suixinControlSize", 42f, 36f..52f)
     val previewFps = FloatPref("previewFps", 60f, 1f..120f)
     val previewMbps = FloatPref("previewMbps", prefs.getFloat("previewQuality", 40f), 1f..100f)
     var previewResolution: String
