@@ -13,6 +13,17 @@ import kotlin.test.assertTrue
 
 class QuickActionTest {
     @Test
+    fun controlDefaultsAndExplicitEmptyListAreDistinct() {
+        val defaults = controlActions(null)
+        assertEquals(listOf("Orca", "Chrome", "Codex", "Magpie"), defaults.map { it.name })
+        assertTrue(defaults.all { it.kind == QuickKind.Focus && it.kind.accepts(it.argument) })
+        assertFalse(QuickKind.Focus.accepts("Chrome.exe"))
+        assertFalse(QuickKind.Focus.accepts("Chrome; Orca"))
+        assertTrue(controlActions("").isEmpty())
+        val edited = listOf(defaults.last().copy(name = "助手"), QuickAction("文本", "", QuickKind.Text, "一\n二"))
+        assertEquals(edited, controlActions(edited.joinToString("\n", transform = QuickAction::encode)))
+    }
+    @Test
     fun persistedActionPreservesTextAndSpecialCharacters() {
         val a = QuickAction("项目", "", QuickKind.Text, " 甲\n\"乙\"\t ")
         assertEquals(a, QuickAction.decode(a.encode()))

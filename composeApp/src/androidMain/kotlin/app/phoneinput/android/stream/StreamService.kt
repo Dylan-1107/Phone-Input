@@ -444,6 +444,7 @@ class StreamService : Service() {
                 .putExtra("port", host.port)
                 .putExtra("os", host.os.code)
                 .putExtra("transport", host.transport.name)
+                .putExtra("officeRelay", host.officeRelay)
 
         /** Hands Android's screen recording consent to the running service. */
         fun projectionIntent(context: Context, resultCode: Int, data: Intent, purpose: ProjectionPurpose): Intent =
@@ -464,6 +465,7 @@ class StreamService : Service() {
                 port = getIntExtra("port", app.phoneinput.protocol.PhoneInputProtocol.AUDIO_PORT),
                 os = HostOs.of(getIntExtra("os", 0)),
                 transport = Transport.entries.firstOrNull { it.name == getStringExtra("transport") } ?: Transport.WiFi,
+                officeRelay = getBooleanExtra("officeRelay", false),
             )
         }
     }

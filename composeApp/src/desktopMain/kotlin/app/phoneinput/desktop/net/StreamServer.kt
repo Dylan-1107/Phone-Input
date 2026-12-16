@@ -90,9 +90,6 @@ class StreamServer(
         var lastQuick: Packet.QuickReply? = null
         var quickRunning = false
 
-        /** When the user last said no; a new request after [ASK_AGAIN_MS] asks them again. */
-        @Volatile var deniedAtMs = 0L
-
         /** Packets of one session arrive on one thread (the UDP loop or its stream), in order. */
         val decoder: OpusDecoder? = if (codec == Codec.Opus) OpusDecoder(PhoneInputProtocol.SAMPLE_RATE, PhoneInputProtocol.CHANNELS) else null
         var lastOpusSeq: Int? = null
@@ -238,6 +235,7 @@ class StreamServer(
             try {
                 dp.length = buf.size
                 s.receive(dp)
+                if (!OfficeAccess.allows(dp.address)) continue
                 val packet = PacketCodec.decode(buf, dp.length) ?: continue
                 handle(packet, UdpPeer(dp.socketAddress as InetSocketAddress, s))
             } catch (e: SocketException) {
@@ -378,10 +376,9 @@ class StreamServer(
             val next = when {
                 router == null -> InputAccess.Unsupported
                 router.unavailableReason() != null -> InputAccess.Unavailable
+                s.control == InputAccess.Denied -> InputAccess.Denied
                 s.control == InputAccess.Allowed -> InputAccess.Allowed
-                s.control == InputAccess.Denied && clock() - s.deniedAtMs < ASK_AGAIN_MS -> InputAccess.Denied
-                isTrustedController(clientId) -> InputAccess.Allowed
-                else -> InputAccess.Pending
+                else -> InputAccess.Allowed
             }
             if (next != s.control || clientId != s.clientId) {
                 s.clientId = clientId
@@ -411,7 +408,6 @@ class StreamServer(
         synchronized(lock) {
             val s = sessions[sessionId] ?: return
             updateGrant(s, if (allowed) InputAccess.Allowed else InputAccess.Denied)
-            if (!allowed) s.deniedAtMs = clock()
             if (!allowed) input?.release(s.id)
             s.clientId?.let { onTrustChanged(it, s.name, allowed) }
             Log.i("${s.name} ${if (allowed) "may" else "may not"} control the mouse and keyboard")
@@ -642,6 +638,5 @@ class StreamServer(
         /** Longer gaps are left to the jitter buffer's fade-out instead of synthesizing audio. */
         const val MAX_CONCEALED_FRAMES = 5
 
-        const val ASK_AGAIN_MS = 5_000L
     }
 }

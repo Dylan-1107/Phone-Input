@@ -112,6 +112,21 @@ class PcShareServerTest {
     }
 
     @Test
+    fun connectedPeerSeesScreenWithoutApproval() {
+        if (GraphicsEnvironment.isHeadless()) return
+        val port = freePort()
+        PcShareServer(port, typeText = {}, tapKey = { _, _ -> }, isConnectedPeer = { it == "127.0.0.1" }).use { server ->
+            server.bind()
+            server.start()
+            Phone(port, control = true).use { phone ->
+                assertIs<ServerMsg.Hello>(phone.next())
+                assertEquals(ServerMsg.State(true, false), phone.next())
+                assertTrue(server.requests.value.isEmpty())
+            }
+        }
+    }
+
+    @Test
     fun trustedViewerSkipsCodeAfterRestartUntilForgotten() {
         val keys = KeyPairGenerator.getInstance("EC").apply { initialize(256) }
         val phone = keys.generateKeyPair()

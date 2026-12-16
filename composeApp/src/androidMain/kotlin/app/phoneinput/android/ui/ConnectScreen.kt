@@ -1,6 +1,7 @@
 package app.phoneinput.android.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -193,8 +194,8 @@ fun ConnectScreen(
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        if (maxWidth > maxHeight && maxHeight < 600.dp) {
-            // Phones in landscape are too short for one column: controls scroll on the left, the list fills the right.
+        if (maxWidth > maxHeight) {
+            // 横屏左侧选择连接方式，右侧显示设备。
             Row(
                 Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(20.dp),
@@ -375,6 +376,7 @@ private fun HostRow(item: HostItem, primary: Boolean, enabled: Boolean, onConnec
     val host = item.host
     Row(
         modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(PmColors.Surface).border(1.dp, PmColors.Border, RoundedCornerShape(20.dp))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onConnect)
             .padding(start = 14.dp, end = if (onOptions != null) 2.dp else 12.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),

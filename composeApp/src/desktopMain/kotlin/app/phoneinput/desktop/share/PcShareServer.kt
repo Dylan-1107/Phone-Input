@@ -1,6 +1,7 @@
 package app.phoneinput.desktop.share
 
 import app.phoneinput.desktop.Log
+import app.phoneinput.desktop.net.OfficeAccess
 import app.phoneinput.protocol.ControlMsg
 import app.phoneinput.protocol.MouseButton
 import app.phoneinput.protocol.PreviewSpec
@@ -15,12 +16,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.awt.GraphicsDevice
 import java.awt.GraphicsEnvironment
+import java.awt.Point
 import java.awt.Rectangle
 import java.awt.Robot
 import java.awt.RenderingHints
 import java.awt.event.InputEvent
 import java.awt.image.BufferedImage
 import java.awt.image.DataBufferInt
+import java.io.ByteArrayOutputStream
+import javax.imageio.ImageIO
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -30,6 +34,7 @@ import java.net.Socket
 import java.net.SocketTimeoutException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
+import kotlin.math.roundToInt
 
 /** A phone asking to see this computer's screen; the user answers in the main window. */
 data class ShareRequest(
@@ -97,6 +102,7 @@ class PcShareServer(
     private val tapKey: (code: Int, mods: Int) -> Unit,
     /** Turns the wheel by 1/120 notches (v > 0 up, h > 0 right); false if this computer can't, then whole notches are used. */
     private val scrollWheel: (h: Int, v: Int) -> Boolean = { _, _ -> false },
+    private val isConnectedPeer: (String) -> Boolean = { false },
     initialViewers: Map<String, ViewerGrant> = emptyMap(),
     private val saveViewer: (String, ViewerGrant?) -> Unit = { _, _ -> },
     private val onAttachment: ((SecureChannel, ByteArray) -> Unit)? = null,
@@ -155,7 +161,9 @@ class PcShareServer(
                 } catch (_: IOException) {
                     break
                 }
-                thread(name = "pm-share-conn", isDaemon = true) { handle(c) }
+                if (OfficeAccess.allows(c.inetAddress)) {
+                    thread(name = "pm-share-conn", isDaemon = true) { handle(c) }
+                } else c.close()
             }
         }
     }
@@ -198,17 +206,28 @@ class PcShareServer(
         val target = hello.preview?.display
         val needsVirtual = target == PreviewSpec.VIRTUAL || target == PreviewSpec.BOTH
         val devices = if (needsVirtual) screens() else emptyList()
-        if (needsVirtual && devices.size < 2) {
+        val virtualCandidates = if (needsVirtual) devices.virtualCandidates() else emptyList()
+        if (needsVirtual && virtualCandidates.isEmpty()) {
             send(ch.output, ServerMsg.Error("虚拟屏不可用，请先在电脑上启用虚拟扩展屏"))
             return
         }
-        val grant = remembered?.takeIf { it.allows(target) && (!needsVirtual || devices.virtualIndex(it.virtualId) > 0) } ?: run {
-            if (identity != null) send(ch.output, ServerMsg.ApprovalRequired)
-            val keys = devices.map { it.virtualKey() }
-            val candidates = (1 until devices.size).map { i ->
-                val d = devices[i]
-                DisplayChoice(i, d.getIDstring(), d.displayMode.width, d.displayMode.height)
+        val virtualCandidateIndices = virtualCandidates.map { it.index }.toSet()
+        val virtualKeys = virtualCandidates.map { devices[it.index].virtualKey() }.toSet()
+        val peerAddress = socket.inetAddress.hostAddress
+        val connectedPeer = runCatching { isConnectedPeer(peerAddress) }.getOrDefault(false)
+        val connectedGrant = if (connectedPeer) {
+            val selected = virtualCandidates.firstOrNull()
+            if (needsVirtual && selected == null) null else {
+                val display = selected?.index ?: 0
+                val virtualId = selected?.let { devices[it.index].virtualKey() }.orEmpty()
+                ViewerGrant(name, hello.control, display, target, virtualId)
             }
+        } else null
+        val grant = connectedGrant ?: remembered?.takeIf {
+            it.allows(target) && (!needsVirtual || it.virtualId in virtualKeys)
+        } ?: run {
+            if (identity != null) send(ch.output, ServerMsg.ApprovalRequired)
+            val candidates = virtualCandidates
             val answer = ask(socket, ch, ShareRequest(id, name, ch.code, hello.control, identity != null, target, candidates))
             if (answer == null || !answer.first) {
                 val message = if (target != null) {
@@ -217,12 +236,14 @@ class PcShareServer(
                 send(ch.output, ServerMsg.Error(message))
                 return
             }
-            if ((needsVirtual && answer.third !in 1 until devices.size) || (target == PreviewSpec.MAIN && answer.third != 0)) {
+            if ((needsVirtual && answer.third !in virtualCandidateIndices) || (target == PreviewSpec.MAIN && answer.third != 0)) {
                 send(ch.output, ServerMsg.Error("电脑未授权所选屏幕"))
                 return
             }
-            val virtualId = if (needsVirtual) keys[answer.third] else ""
-            if (needsVirtual && screens().virtualIndex(virtualId) < 1) {
+            val virtualId = if (needsVirtual) devices[answer.third].virtualKey() else ""
+            val currentDevices = if (needsVirtual) screens() else emptyList()
+            val currentVirtualKeys = currentDevices.virtualCandidates().map { currentDevices[it.index].virtualKey() }.toSet()
+            if (needsVirtual && virtualId !in currentVirtualKeys) {
                 send(ch.output, ServerMsg.Error("虚拟屏已变更，请重试并重新选择"))
                 return
             }
@@ -235,20 +256,22 @@ class PcShareServer(
         }
         socket.soTimeout = 0
         val streamer = Streamer(id, grant.name, socket, ch, reader, grant.control && hello.control,
-            startDisplay, identity, hello.preview, if (needsVirtual) grant.virtualId else "")
+            startDisplay, identity, hello.preview, if (needsVirtual) grant.virtualId else "",
+            hello.capabilities and ScreenWire.CAP_DIRTY_PATCH != 0)
         synchronized(live) {
             // 与撤销共用同一把锁，已读出的旧授权不得在撤销后重新生效。
-            if (closed || (identity != null && viewers.value[identity] !== remembered)) return
+            if (closed || (connectedPeer && !runCatching { isConnectedPeer(peerAddress) }.getOrDefault(false)) ||
+                (!connectedPeer && identity != null && viewers.value[identity] !== remembered)) return
             if (identity != null && remembered !== grant) {
-                // 更换授权范围时，旧会话不得继续沿用已替换的权限。
                 live.values.filter { it.identity == identity }.forEach { it.stop() }
-                remember(identity, grant)
+                if (!connectedPeer) remember(identity, grant)
             }
             live[id] = streamer
         }
         try {
             streamer.run()
         } catch (e: Exception) {
+            Log.e("Screen preview for $name failed (display=$target, resolution=${hello.preview?.width}x${hello.preview?.height})", e)
             if (target != null && !socket.isClosed) {
                 send(ch.output, ServerMsg.Error(if (needsVirtual) "虚拟屏不可用或显示布局已改变，请重试" else "无法采集主屏，请检查电脑端显示设置"))
             }
@@ -319,8 +342,7 @@ class PcShareServer(
             val current = live[id] ?: return
             if (!current.running) return
             current.identity?.let { identity ->
-                val grant = viewers.value[identity] ?: return
-                remember(identity, grant.copy(control = on))
+                viewers.value[identity]?.let { grant -> remember(identity, grant.copy(control = on)) }
             }
             current
         }
@@ -359,20 +381,34 @@ class PcShareServer(
         val identity: String?,
         val preview: PreviewSpec?,
         val virtualId: String,
+        val dirtyPatches: Boolean,
     ) {
         @Volatile var running = true
         @Volatile var paused = false
         @Volatile var keyFrame = true
         @Volatile var restart = false
         private var layout: PreviewLayout? = null
+        private var duplicationFailed = false
         private var robot: Robot? = null
         private var leftDown = false
+        private val touch = if (preview != null && com.sun.jna.Platform.isWindows()) WindowsTouch() else null
+        private var mouseFallback = false
+        private val mouseFallbackContacts = HashMap<Int, Point>()
+        private var mouseFallbackScroll = 0f
+        private var inputScaleX = 1.0
+        private var inputScaleY = 1.0
+        private var inputOriginX = 0
+        private var inputOriginY = 0
         private var restH = 0f
         private var restV = 0f
         private var restNotch = 0f
         private var wheelAt: Pair<Int, Int>? = null
+        private var lastTouchLogNs = 0L
 
         private fun releaseDrag() {
+            mouseFallbackContacts.values.forEach(::releaseFallbackContact)
+            mouseFallbackContacts.clear()
+            touch?.cancel()
             if (!leftDown) return
             leftDown = false
             robot?.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
@@ -424,9 +460,13 @@ class PcShareServer(
         }
 
         private fun streamDisplay() {
+            val began = System.nanoTime()
             val devices = screens()
             if (devices.isEmpty()) throw IOException("No display to show")
-            val virtualIndex = if (virtualId.isEmpty()) -1 else devices.virtualIndex(virtualId).also { check(it > 0) }
+            val virtualCandidateIndices = devices.virtualCandidates().map { it.index }.toSet()
+            val virtualIndex = if (virtualId.isEmpty()) -1 else devices.virtualIndex(virtualId).also {
+                check(it in virtualCandidateIndices)
+            }
             val virtual = devices.getOrNull(virtualIndex)
             val idx = if (preview?.display == PreviewSpec.VIRTUAL) virtualIndex else display.coerceIn(devices.indices)
             val dev = devices[idx]
@@ -436,17 +476,23 @@ class PcShareServer(
             val other = second?.let { Robot(it) }
             val r2 = second?.defaultConfiguration?.bounds
             val fps = preview?.fps ?: FPS
-            val maxSide = preview?.maxSide ?: ScreenWire.DEFAULT_MAX_SIZE
             if (preview == null) send(ch.output, ServerMsg.Displays(displays.map { ServerMsg.Display(it.width, it.height, it.name) }, idx))
-            var initial: BufferedImage? = if (second == null) capture(rb, r) else null
+            val directCandidate = !duplicationFailed && preview?.display == PreviewSpec.MAIN && com.sun.jna.Platform.isWindows()
+            var initial: BufferedImage? = if (second == null && !directCandidate) capture(rb, r) else null
+            val srcW = initial?.width ?: dev.displayMode.width
+            val srcH = initial?.height ?: dev.displayMode.height
+            val direct = directCandidate && preview?.let { it.width == 0 || it.outputSize(srcW, srcH) == (srcW to srcH) } == true
             val picture = if (second != null && r2 != null) {
                 val leftMode = dev.displayMode
                 val rightMode = second.displayMode
-                PreviewLayout.pair(r, r2, leftMode.width, leftMode.height, rightMode.width, rightMode.height, maxSide)
+                PreviewLayout.pair(Rectangle(r.x, r.y, leftMode.width, leftMode.height),
+                    Rectangle(r2.x, r2.y, rightMode.width, rightMode.height),
+                    leftMode.width, leftMode.height, rightMode.width, rightMode.height, checkNotNull(preview))
             } else {
-                val image = checkNotNull(initial)
-                val (w, h) = ScreenEncoder.fit(image.width, image.height, maxSide)
-                PreviewLayout(w, h, r)
+                val (w, h) = preview?.outputSize(srcW, srcH)
+                    ?: ScreenEncoder.fit(srcW, srcH, ScreenWire.DEFAULT_MAX_SIZE)
+                // Windows 触控使用物理像素，旧查看页的 Robot 继续使用逻辑坐标。
+                PreviewLayout(w, h, if (touch == null) r else Rectangle(r.x, r.y, srcW, srcH))
             }
             val w = picture.width
             val h = picture.height
@@ -465,20 +511,49 @@ class PcShareServer(
                 }
                 return combined
             }
-            val srcW = initial?.width ?: w
-            val srcH = initial?.height ?: h
-            ScreenEncoder(srcW, srcH, w, h, fps, preview?.bitrate ?: BITRATE).use { enc ->
+            val inputWidth = if (second == null) srcW else w
+            val inputHeight = if (second == null) srcH else h
+            val bitrate = if (preview == null) BITRATE else preview.mbps * 1_000_000
+            send(ch.output, ServerMsg.VideoSize(w, h, inputWidth, inputHeight))
+            ScreenEncoder(
+                inputWidth, inputHeight, w, h, fps, bitrate,
+                useDesktopDuplication = direct,
+            ).use { enc ->
+                if (direct && !enc.direct) {
+                    duplicationFailed = true
+                    restart = true
+                    return
+                }
+                val initialized = System.nanoTime()
                 publish(encoder = enc.encoderName)
-                send(ch.output, ServerMsg.VideoSize(w, h, srcW, srcH))
                 synchronized(this) {
                     releaseDrag()
                     robot = rb
                     layout = picture
+                    val transform = dev.defaultConfiguration.defaultTransform
+                    inputScaleX = transform.scaleX
+                    inputScaleY = transform.scaleY
+                    inputOriginX = dev.defaultConfiguration.bounds.x
+                    inputOriginY = dev.defaultConfiguration.bounds.y
                 }
                 keyFrame = true
                 var frames = 0
+                var bytes = 0L
+                var updates = 0
+                var inputs = 0
+                var attempts = 0
+                var sentPatches = 0
+                var patchPixels = 0L
+                var sentFull = 0
+                var sentUnits = 0
+                val refresh = if (preview != null) PreviewRefresh() else null
+                var first = true
+                var captureNs = 0L
+                var encodeNs = 0L
+                var sendNs = 0L
                 var since = System.nanoTime()
                 val interval = 1_000_000_000L / fps
+                var deadline = since
                 val env = GraphicsEnvironment.getLocalGraphicsEnvironment()
                 while (running && !restart && !closed) {
                     val start = System.nanoTime()
@@ -487,37 +562,108 @@ class PcShareServer(
                         Thread.sleep(100)
                         continue
                     }
-                    val shot = initial ?: frame()
+                    val shot = if (enc.direct) {
+                        if (!enc.captureDesktop()) {
+                            Log.w("Desktop Duplication lost, restarting with CPU capture")
+                            duplicationFailed = true
+                            restart = true
+                            break
+                        }
+                        null
+                    } else initial ?: frame()
                     initial = null
                     if (preview != null) {
                         // 热插拔或重排后丢弃这一帧，避免把旧坐标位置上的其他屏幕发给手机。
                         check(dev.defaultConfiguration.bounds == r)
                         if (preview.display != PreviewSpec.VIRTUAL) check(env.defaultScreenDevice == dev)
-                        if (virtual != null) check(env.defaultScreenDevice != virtual && virtual in env.screenDevices &&
+                        if (virtual != null) check(virtual in env.screenDevices &&
                             virtual.defaultConfiguration.bounds == (r2 ?: r))
                     }
-                    if (shot.width != srcW || shot.height != srcH) {
+                    if (shot != null && (shot.width != inputWidth || shot.height != inputHeight)) {
                         restart = true
                         break
                     }
                     if (!running || paused || restart) continue
-                    val pixels = (shot.raster.dataBuffer as DataBufferInt).data
+                    val pixels = shot?.let { (it.raster.dataBuffer as DataBufferInt).data }
+                    val dirty = if (pixels != null && refresh != null) refresh.changedRegion(pixels, inputWidth, inputHeight) else null
+                    val updated = if (pixels != null) dirty != null else enc.updated
+                    val captured = System.nanoTime()
                     val key = keyFrame
-                    keyFrame = false
-                    for (f in enc.encode(pixels, key)) {
+                    if (key) keyFrame = false
+                    inputs++
+                    if (updated) updates++
+                    val encode = refresh?.shouldEncode(captured, updated, key) ?: true
+                    val patch = if (encode && !enc.direct && dirtyPatches && !key && pixels != null && dirty != null &&
+                        inputWidth == w && inputHeight == h && dirty.pixels <= w.toLong() * h / 128L && dirty.pixels > 0) {
+                        encodePatch(pixels, inputWidth, dirty)
+                    } else null
+                    val smallPatch = patch?.takeIf { it.size <= ScreenWire.MAX_MESSAGE_BYTES }
+                    if (smallPatch != null) {
+                        send(ch.output, ServerMsg.Patch(dirty!!.x, dirty.y, dirty.width, dirty.height, captured / 1000L, smallPatch))
+                        sentPatches++
+                        patchPixels += dirty.pixels
+                        bytes += smallPatch.size
+                        sentUnits++
+                    }
+                    val packets = if (encode && smallPatch == null) {
+                        attempts++
+                        sentFull++
+                        if (pixels == null || enc.direct) enc.encodeFrame(key) else enc.encode(pixels, key)
+                    } else emptyList()
+                    val encoded = System.nanoTime()
+                    val before = frames
+                    var sentKey = false
+                    for (f in packets) {
                         if (paused || !running || restart) break
                         f.config?.let { send(ch.output, ServerMsg.Frame(ScreenWire.FLAG_CONFIG, f.ptsUs, it)) }
-                        if (f.data.isNotEmpty()) send(ch.output, ServerMsg.Frame(if (f.keyFrame) ScreenWire.FLAG_KEY_FRAME else 0, f.ptsUs, f.data))
+                        if (f.data.isNotEmpty()) {
+                            send(ch.output, ServerMsg.Frame(if (f.keyFrame) ScreenWire.FLAG_KEY_FRAME else 0, f.ptsUs, f.data))
+                            if (f.keyFrame) sentKey = true
+                            frames++
+                            sentUnits++
+                            bytes += f.data.size
+                        }
                     }
-                    frames++
                     val now = System.nanoTime()
-                    if (now - since >= 1_000_000_000L) {
-                        publish(fps = frames)
+                    if (encode && refresh != null) {
+                        refresh.recordOutput(now, smallPatch != null || frames > before)
+                        if (key && !sentKey) keyFrame = true
+                    }
+                    if (first && frames > 0 && preview != null) {
+                        Log.i("Preview initMs=${(initialized - began) / 1_000_000} firstSentMs=${(now - began) / 1_000_000}")
+                        first = false
+                    }
+                    captureNs += captured - start
+                    if (encode) {
+                        encodeNs += encoded - captured
+                        sendNs += now - encoded
+                    }
+                    if (now - since >= 5_000_000_000L) {
+                        val elapsed = now - since
+                        val actualFps = ((sentUnits * 1_000_000_000L + elapsed / 2) / elapsed).toInt()
+                        publish(fps = actualFps)
+                        if (preview != null && (frames > 0 || sentPatches > 0)) {
+                            Log.i("Preview output ${w}x$h: $actualFps fps, ${bytes * 8_000_000L / elapsed} kbit/s, " +
+                                "capture=${captureNs / inputs / 1000}us encode=${if (attempts == 0) 0 else encodeNs / attempts / 1000}us send=${if (frames == 0) 0 else sendNs / frames / 1000}us " +
+                                "updates=$updates inputs=$inputs sent=$sentUnits patches=$sentPatches patchPixels=$patchPixels full=$sentFull " +
+                                "elapsedMs=${elapsed / 1_000_000} skipped=${inputs - attempts - sentPatches}")
+                        }
+                        updates = 0
+                        inputs = 0
+                        attempts = 0
+                        sentPatches = 0
+                        patchPixels = 0L
+                        sentFull = 0
+                        sentUnits = 0
                         frames = 0
+                        bytes = 0L
+                        captureNs = 0L
+                        encodeNs = 0L
+                        sendNs = 0L
                         since = now
                     }
-                    val wait = interval - (System.nanoTime() - start)
-                    if (wait > 0) Thread.sleep(wait / 1_000_000, (wait % 1_000_000).toInt())
+                    deadline = maxOf(deadline + interval, System.nanoTime())
+                    java.util.concurrent.locks.LockSupport.parkNanos(deadline - System.nanoTime())
                 }
             }
         }
@@ -533,6 +679,17 @@ class PcShareServer(
             val out = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB)
             out.createGraphics().apply { drawImage(best, 0, 0, null); dispose() }
             return out
+        }
+
+        private fun encodePatch(pixels: IntArray, width: Int, rect: DirtyRect): ByteArray? {
+            val out = ByteArrayOutputStream()
+            val patch = BufferedImage(rect.width, rect.height, BufferedImage.TYPE_INT_RGB)
+            val data = (patch.raster.dataBuffer as DataBufferInt).data
+            for (row in 0 until rect.height) {
+                pixels.copyInto(data, row * rect.width, (rect.y + row) * width + rect.x, (rect.y + row) * width + rect.x + rect.width)
+            }
+            if (!ImageIO.write(patch, "png", out)) return null
+            return out.toByteArray()
         }
 
         private fun readInput() {
@@ -561,6 +718,7 @@ class PcShareServer(
         private fun apply(m: ControlMsg) {
             when (m) {
                 is ControlMsg.KeyFrame -> keyFrame = true
+                is ControlMsg.Ping -> send(ch.output, ServerMsg.Pong(m.sequence))
                 // 随心控仅能使用核准的取景范围，也不能从手机解除电脑端暂停。
                 is ControlMsg.Pause -> if (preview == null) changePaused(m.paused)
                 is ControlMsg.SelectDisplay -> if (preview == null && m.index != display) {
@@ -572,9 +730,81 @@ class PcShareServer(
                     publish()
                 }
                 else -> synchronized(this) {
-                    if (running && control && !paused && !restart && (preview == null || m is ControlMsg.Touch)) input(m)
+                    if (!running || !control || paused || restart) return
+                    if (preview == null) input(m)
+                    else if (m is ControlMsg.TouchFrame) applyTouch(m)
                 }
             }
+        }
+
+        private fun applyTouch(frame: ControlMsg.TouchFrame) {
+            val device = touch ?: return
+            val picture = layout ?: return
+            if (frame.cancel || frame.width != picture.width || frame.height != picture.height) {
+                device.cancel()
+                mouseFallback = false
+                mouseFallbackContacts.values.forEach(::releaseFallbackContact)
+                mouseFallbackContacts.clear()
+                return
+            }
+            val points = frame.contacts.map { p ->
+                val (x, y) = picture.point(p.x, p.y, frame.width, frame.height) ?: return device.cancel()
+                ControlMsg.Contact(p.id, x, y)
+            }
+            if (mouseFallback) {
+                injectMouseFallback(points)
+                return
+            }
+            val accepted = device.update(points)
+            if (points.isNotEmpty() && System.nanoTime() - lastTouchLogNs >= 1_000_000_000L) {
+                val point = points.first()
+                Log.i("${name} touch ${if (accepted) "injected" else "rejected"} contacts=${points.size} at=${point.x},${point.y}")
+                lastTouchLogNs = System.nanoTime()
+            }
+            if (!accepted) {
+                mouseFallback = true
+                Log.w("$name touch injection unavailable; using mouse fallback")
+                injectMouseFallback(points)
+            }
+        }
+
+        private fun logicalPoint(point: ControlMsg.Contact) = Point(
+            inputOriginX + ((point.x - inputOriginX) / inputScaleX).roundToInt(),
+            inputOriginY + ((point.y - inputOriginY) / inputScaleY).roundToInt(),
+        )
+
+        private fun injectMouseFallback(points: List<ControlMsg.Contact>) {
+            val active = points.associate { it.id to logicalPoint(it) }
+            val rb = robot ?: return
+            for ((id, old) in mouseFallbackContacts.toMap()) {
+                if (id !in active) {
+                    rb.mouseMove(old.x, old.y)
+                    rb.mouseRelease(InputEvent.BUTTON1_DOWN_MASK)
+                    mouseFallbackContacts.remove(id)
+                }
+            }
+            for ((id, point) in active) {
+                val previous = mouseFallbackContacts[id]
+                if (previous == null) {
+                    rb.mouseMove(point.x, point.y)
+                    rb.mousePress(InputEvent.BUTTON1_DOWN_MASK)
+                } else {
+                    val deltaY = point.y - previous.y
+                    mouseFallbackScroll += deltaY / 48f
+                    val notches = mouseFallbackScroll.toInt()
+                    if (notches != 0) {
+                        rb.mouseWheel(notches)
+                        mouseFallbackScroll -= notches
+                    } else if (point.x != previous.x || deltaY != 0) {
+                        rb.mouseMove(point.x, point.y)
+                    }
+                }
+                mouseFallbackContacts[id] = point
+            }
+        }
+
+        private fun releaseFallbackContact(point: Point) {
+            robot?.let { it.mouseMove(point.x, point.y); it.mouseRelease(InputEvent.BUTTON1_DOWN_MASK) }
         }
 
         private fun input(m: ControlMsg) {

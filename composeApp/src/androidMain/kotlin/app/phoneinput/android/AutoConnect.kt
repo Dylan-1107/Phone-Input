@@ -26,7 +26,7 @@ internal suspend fun observeFirstConnection(
     start: StreamUiState,
     onConnected: (Host) -> Unit,
     onTimeout: () -> Unit,
-    timeoutMs: Long = 5_000L,
+    timeoutMs: Long = if (start.host?.remoteOffice == true) 15_000L else 5_000L,
 ) {
     val host = start.host ?: return
     fun sameAttempt(current: StreamUiState) = current.host === host && current.startedAtMs == start.startedAtMs &&

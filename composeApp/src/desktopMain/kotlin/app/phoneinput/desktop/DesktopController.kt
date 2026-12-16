@@ -14,6 +14,8 @@ import app.phoneinput.desktop.audio.VbCableInstaller
 import app.phoneinput.desktop.audio.VirtualMic
 import app.phoneinput.desktop.audio.VirtualMicStatus
 import app.phoneinput.desktop.net.DiscoveryResponder
+import app.phoneinput.desktop.net.OfficeAccess
+import app.phoneinput.desktop.net.OfficeRelay
 import app.phoneinput.desktop.net.HostInfo
 import app.phoneinput.desktop.net.StreamServer
 import app.phoneinput.desktop.net.AdbBridge
@@ -137,6 +139,7 @@ class DesktopController : AutoCloseable {
     val state: StateFlow<DesktopState> = _state.asStateFlow()
 
     private val server = StreamServer()
+    private var officeRelay: OfficeRelay? = null
     private val discovery = DiscoveryResponder(hostName, HostInfo.os, audioPort = { server.boundPort })
     @Volatile
     private var virtualMic: VirtualMic? = null
@@ -195,6 +198,7 @@ class DesktopController : AutoCloseable {
             injector?.scroll(h, v)
             injector != null
         },
+        isConnectedPeer = { address -> server.snapshot.value.connected.any { it.address == address } },
         onAttachment = { channel, proof -> receiveAttachment(channel, proof, server::allowsAttachment) },
         onSource = { conn -> screen.openBasic(conn) },
     )
@@ -206,7 +210,7 @@ class DesktopController : AutoCloseable {
      */
     fun bindPorts(): Boolean = try {
         server.bind()
-        discovery.bind()
+        if (OfficeAccess.discovery) discovery.bind()
         try {
             share.bind()
         } catch (e: BindException) {
@@ -224,7 +228,22 @@ class DesktopController : AutoCloseable {
     fun start() {
         Log.i("PhoneInput ${DesktopInstaller.currentVersion ?: "dev"} (${if (StorePackage.isPackaged) "Microsoft Store" else "GitHub"} build) starting on ${HostInfo.os} as $hostName, LAN ${_state.value.addresses}")
         server.start()
-        discovery.start()
+        if (OfficeAccess.discovery) discovery.start()
+        if (System.getProperty("phoneinput.office") != null) scope.launch(Dispatchers.IO) {
+            while (isActive) {
+                try {
+                    OfficeRelay.configured()?.use { relay ->
+                        officeRelay = relay
+                        relay.start()
+                        kotlinx.coroutines.awaitCancellation()
+                    }
+                    return@launch
+                } catch (failure: java.io.IOException) {
+                    Log.w("等待家里网络就绪 ${failure.message}")
+                    delay(5_000)
+                }
+            }
+        }
         adb.start()
         share.start()
         bluetooth.start()
@@ -492,6 +511,7 @@ class DesktopController : AutoCloseable {
 
     override fun close() {
         Log.i("PhoneInput closing")
+        officeRelay?.close()
         screen.close()
         share.close()
         phoneSound.close()

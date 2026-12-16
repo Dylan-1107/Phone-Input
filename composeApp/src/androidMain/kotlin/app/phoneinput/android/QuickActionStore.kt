@@ -36,10 +36,29 @@ internal data class QuickAction(val name: String, val icon: String, val kind: Qu
     }
 }
 
+internal val focusActions = QuickKind.focusApps.map { QuickAction(it, "", QuickKind.Focus, it) }
+
+// 每行是一条已转义的 JSON，空列表与从未配置分开处理。
+internal fun controlActions(raw: String?): List<QuickAction> =
+    raw?.lineSequence()?.filter(String::isNotBlank)?.mapNotNull(QuickAction::decode)?.toList() ?: focusActions
+
 /** 只保存改过的格子，未改的标题随系统语言切换。 */
 internal class QuickActionStore(private val prefs: SharedPreferences) {
     private val slots = MutableStateFlow(List(6) { i -> prefs.getString("quick.$i", null)?.let(QuickAction::decode) })
     val state = slots.asStateFlow()
+    private val controls = MutableStateFlow(controlActions(prefs.getString("suixin.actions", null)))
+    val controlState = controls.asStateFlow()
+
+    fun saveControl(index: Int, action: QuickAction?) {
+        val updated = controls.value.toMutableList()
+        when {
+            action == null -> updated.removeAt(index)
+            index == updated.size -> updated.add(action)
+            else -> updated[index] = action
+        }
+        prefs.edit().putString("suixin.actions", updated.joinToString("\n", transform = QuickAction::encode)).apply()
+        controls.value = updated
+    }
 
     fun save(index: Int, action: QuickAction) {
         val updated = slots.value.toMutableList()

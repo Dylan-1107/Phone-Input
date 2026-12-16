@@ -24,6 +24,9 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -54,6 +57,7 @@ import app.phoneinput.android.ui.MicScreen
 import app.phoneinput.android.ui.MouseScreen
 import app.phoneinput.android.ui.OverviewScreen
 import app.phoneinput.android.ui.SuixinScreen
+import app.phoneinput.android.ui.computerTargets
 import app.phoneinput.android.ui.SettingsScreen
 import app.phoneinput.android.ui.ScreenHub
 import app.phoneinput.android.ui.PcViewerScreen
@@ -257,7 +261,7 @@ private fun AndroidRoot(settings: AppSettings, pendingLaunch: MutableStateFlow<L
     LaunchedEffect(switchingTo) {
         val target = switchingTo ?: return@LaunchedEffect
         if (screen != Screen.Suixin) return@LaunchedEffect
-        val host = settings.savedHosts.value.firstOrNull { it.key == target }
+        val host = settings.computerTargets().firstOrNull { it?.key == target }
         if (host != null && StreamController.state.value.host?.key != target) {
             StreamController.stop(context)
             StreamController.state.first { it.link == LinkState.Idle }
@@ -317,7 +321,9 @@ private fun AndroidRoot(settings: AppSettings, pendingLaunch: MutableStateFlow<L
         screen = dest.screen()
     }
 
-    Box(Modifier.fillMaxSize().background(PmColors.Bg).windowInsetsPadding(WindowInsets.safeDrawing)) {
+    val fullscreen = screen == Screen.Suixin && androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    val insets = if (fullscreen) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
+    Box(Modifier.fillMaxSize().background(PmColors.Bg).then(insets)) {
         when (screen) {
             Screen.Connect -> ConnectScreen(
                 stream = stream,
@@ -333,8 +339,12 @@ private fun AndroidRoot(settings: AppSettings, pendingLaunch: MutableStateFlow<L
                 onOpenLive = { screen = Screen.Overview },
                 onSettings = ::openSettings,
             )
-            Screen.Connecting -> ConnectingScreen(stream, onOpen = { if (screen == Screen.Connecting) screen = Screen.Overview })
-            Screen.Settings -> SettingsScreen(settings = settings, onBack = { screen = settingsReturn }, onGuide = ::openGuide)
+            Screen.Connecting -> Box(Modifier.align(Alignment.TopCenter).widthIn(max = 600.dp)) {
+                ConnectingScreen(stream, onOpen = { if (screen == Screen.Connecting) screen = Screen.Overview })
+            }
+            Screen.Settings -> Box(Modifier.align(Alignment.TopCenter).widthIn(max = 840.dp)) {
+                SettingsScreen(settings = settings, onBack = { screen = settingsReturn }, onGuide = ::openGuide)
+            }
             Screen.Welcome -> WelcomeScreen(onDone = ::finishWelcome, onGuide = ::openGuide)
             Screen.Guide -> GuideScreen(onBack = { screen = guideReturn })
             Screen.Suixin -> SuixinScreen(stream, settings, switchingTo != null,
@@ -370,7 +380,11 @@ private fun AndroidRoot(settings: AppSettings, pendingLaunch: MutableStateFlow<L
                         Dest.Mic -> MicScreen(stream, settings)
                         Dest.Mouse -> MouseScreen(stream, settings, wide, onKeyboard = { open(Dest.Keyboard) })
                         Dest.Keyboard -> KeyboardScreen(stream, settings, wide, onBack = if (wide) null else ({ screen = keyboardReturn }))
-                        Dest.Screen -> ScreenHub(stream, settings, onOpenPcScreen = { screen = Screen.PcScreen })
+                        Dest.Screen -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                            Box(Modifier.widthIn(max = 840.dp)) {
+                                ScreenHub(stream, settings, onOpenPcScreen = { screen = Screen.PcScreen })
+                            }
+                        }
                     }
                 }
             }

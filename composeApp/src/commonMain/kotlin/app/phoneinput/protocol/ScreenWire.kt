@@ -23,6 +23,7 @@ object ScreenWire {
 
     const val FLAG_CONFIG = 1
     const val FLAG_KEY_FRAME = 2
+    const val CAP_DIRTY_PATCH = 1
 
     // Server → desktop
     const val T_HELLO = 1
@@ -37,6 +38,7 @@ object ScreenWire {
     /** Basic mode, phone → computer: whether its Accessibility service is on, so input can work at all. */
     const val T_CONTROL_READY = 7
     const val T_APPROVAL_REQUIRED = 8
+    const val T_PONG = 9
 
     /** TCP port of the computer's screen service (PC screen on the phone; Basic mode). Encrypted. */
     const val SCREEN_PORT = 5826
@@ -58,6 +60,9 @@ object ScreenWire {
 
     /** Phone → computer: Basic mode, the phone sends its own screen (no adb). */
     const val T_SOURCE_HELLO = 31
+    const val T_TOUCH_FRAME = 32
+    const val T_PATCH = 33
+    const val T_PING = 34
 
     const val TOUCH_DOWN = 0
     const val TOUCH_UP = 1
@@ -87,9 +92,11 @@ enum class PhoneButton(val code: Int) {
 }
 
 /** 随心控的取景方式和编码目标。只在新预览连接的握手末尾追加，旧查看协议不变。 */
-data class PreviewSpec(val display: Int, val fps: Int, val quality: Int) {
+data class PreviewSpec(val display: Int, val fps: Int, val mbps: Int, val width: Int = 0, val height: Int = 0) {
     init {
-        require(display in MAIN..BOTH && fps in 1..60 && quality in 1..100)
+        require(display in MAIN..BOTH && fps in 1..120 && mbps in 1..100)
+        // 0×0 使用电脑原生分辨率；其余按指定像素框等比适配。
+        require(width == 0 && height == 0 || width in 2..8192 && height in 2..8192 && width * height <= 8192 * 4320)
     }
 
     companion object {
@@ -110,6 +117,9 @@ sealed class ServerMsg {
         val keyFrame: Boolean get() = flags and ScreenWire.FLAG_KEY_FRAME != 0
     }
 
+    /** 小范围变化的无损补丁，叠加在最近一张完整视频帧上。 */
+    data class Patch(val x: Int, val y: Int, val width: Int, val height: Int, val ptsUs: Long, val data: ByteArray) : ServerMsg()
+
     data class Error(val message: String) : ServerMsg()
 
     data class Display(val width: Int, val height: Int, val name: String)
@@ -119,6 +129,7 @@ sealed class ServerMsg {
 
     /** The computer lets the phone control it (false: view only); paused freezes the picture. */
     data class State(val control: Boolean, val paused: Boolean) : ServerMsg()
+    data class Pong(val sequence: Int) : ServerMsg()
 
     /** Basic mode: the phone can be controlled (its "PhoneInput control" service is on). */
     data class ControlReady(val ready: Boolean) : ServerMsg()
@@ -130,12 +141,14 @@ sealed class ServerMsg {
         is Hello -> ScreenWire.frame(ScreenWire.T_HELLO, Bytes().u8(version).u16(sdk).str(model).preview(preview).done())
         is VideoSize -> ScreenWire.frame(ScreenWire.T_VIDEO_SIZE, Bytes().u16(width).u16(height).u16(screenWidth).u16(screenHeight).done())
         is Frame -> ScreenWire.frame(ScreenWire.T_FRAME, Bytes(data.size + 9).u8(flags).i64(ptsUs).raw(data).done())
+        is Patch -> ScreenWire.frame(ScreenWire.T_PATCH, Bytes(data.size + 17).u16(x).u16(y).u16(width).u16(height).i64(ptsUs).raw(data).done())
         is Error -> ScreenWire.frame(ScreenWire.T_ERROR, Bytes().str(message).done())
         is Displays -> ScreenWire.frame(
             ScreenWire.T_DISPLAYS,
             Bytes().u8(current).u8(displays.size).apply { displays.forEach { u16(it.width).u16(it.height).str(it.name) } }.done(),
         )
         is State -> ScreenWire.frame(ScreenWire.T_STATE, Bytes().u8((if (control) 1 else 0) or (if (paused) 2 else 0)).done())
+        is Pong -> ScreenWire.frame(ScreenWire.T_PONG, Bytes().i32(sequence).done())
         is ControlReady -> ScreenWire.frame(ScreenWire.T_CONTROL_READY, Bytes().u8(if (ready) 1 else 0).done())
         ApprovalRequired -> ScreenWire.frame(ScreenWire.T_APPROVAL_REQUIRED, ByteArray(0))
     }
@@ -151,12 +164,14 @@ sealed class ServerMsg {
                 }
                 ScreenWire.T_VIDEO_SIZE -> VideoSize(r.u16(), r.u16(), r.u16(), r.u16())
                 ScreenWire.T_FRAME -> Frame(r.u8(), r.i64(), r.rest())
+                ScreenWire.T_PATCH -> Patch(r.u16(), r.u16(), r.u16(), r.u16(), r.i64(), r.rest())
                 ScreenWire.T_ERROR -> Error(r.str())
                 ScreenWire.T_DISPLAYS -> {
                     val current = r.u8()
                     Displays(List(r.u8()) { Display(r.u16(), r.u16(), r.str()) }, current)
                 }
                 ScreenWire.T_STATE -> r.u8().let { State(it and 1 != 0, it and 2 != 0) }
+                ScreenWire.T_PONG -> Pong(r.i32())
                 ScreenWire.T_CONTROL_READY -> ControlReady(r.u8() == 1)
                 ScreenWire.T_APPROVAL_REQUIRED -> ApprovalRequired
                 else -> null
@@ -166,6 +181,19 @@ sealed class ServerMsg {
 }
 
 sealed class ControlMsg {
+    data class Contact(val id: Int, val x: Int, val y: Int)
+    data class TouchFrame(val width: Int, val height: Int, val contacts: List<Contact>, val cancel: Boolean = false) : ControlMsg() {
+        init {
+            require(width in 1..65535 && height in 1..65535 && contacts.size <= 10 && (!cancel || contacts.isEmpty()))
+            var ids = 0
+            for (p in contacts) {
+                require(p.id in 0..9 && p.x in 0 until width && p.y in 0 until height)
+                val bit = 1 shl p.id
+                require(ids and bit == 0)
+                ids = ids or bit
+            }
+        }
+    }
     /** A finger at ([x], [y]) in a [width]×[height] video picture. */
     data class Touch(val action: Int, val x: Int, val y: Int, val width: Int, val height: Int) : ControlMsg()
 
@@ -180,6 +208,7 @@ sealed class ControlMsg {
     data class Button(val button: PhoneButton) : ControlMsg()
 
     data object KeyFrame : ControlMsg()
+    data class Ping(val sequence: Int) : ControlMsg()
 
     /** Paused: the phone stops sending pictures (the desktop keeps the last one). */
     data class Pause(val paused: Boolean) : ControlMsg()
@@ -198,25 +227,33 @@ sealed class ControlMsg {
         val version: Int, val name: String, val control: Boolean,
         val publicKey: String = "", val signature: String = "",
         val preview: PreviewSpec? = null,
+        val capabilities: Int = 0,
     ) : ControlMsg()
 
     /** First message from a phone that shows its own screen (Basic mode); then it sends [ServerMsg]s. */
     data class SourceHello(val version: Int, val name: String, val model: String) : ControlMsg()
 
     fun encode(): ByteArray = when (this) {
+        is TouchFrame -> ScreenWire.frame(ScreenWire.T_TOUCH_FRAME, Bytes().u16(width).u16(height).u8(if (cancel) 255 else contacts.size).apply {
+            for (p in contacts) u8(p.id).u16(p.x).u16(p.y)
+        }.done())
         is Touch -> ScreenWire.frame(ScreenWire.T_TOUCH, Bytes().u8(action).u16(x).u16(y).u16(width).u16(height).done())
         is Scroll -> ScreenWire.frame(ScreenWire.T_SCROLL, Bytes().u16(x).u16(y).u16(width).u16(height).i32(h.toRawBits()).i32(v.toRawBits()).done())
         is Key -> ScreenWire.frame(ScreenWire.T_KEY, Bytes().u8(if (down) 1 else 0).i32(keyCode).i32(metaState).done())
         is Text -> ScreenWire.frame(ScreenWire.T_TEXT, text.encodeToByteArray())
         is Button -> ScreenWire.frame(ScreenWire.T_BUTTON, Bytes().u8(button.code).done())
         KeyFrame -> ScreenWire.frame(ScreenWire.T_KEY_FRAME, ByteArray(0))
+        is Ping -> ScreenWire.frame(ScreenWire.T_PING, Bytes().i32(sequence).done())
         is Pause -> ScreenWire.frame(ScreenWire.T_PAUSE, Bytes().u8(if (paused) 1 else 0).done())
         is SelectDisplay -> ScreenWire.frame(ScreenWire.T_SELECT_DISPLAY, Bytes().u8(index).done())
         is Tap -> ScreenWire.frame(ScreenWire.T_TAP, Bytes().u8(code).u8(mods).done())
         is Click -> ScreenWire.frame(ScreenWire.T_CLICK, Bytes().u16(x).u16(y).u16(width).u16(height).u8(button).done())
         is ViewHello -> ScreenWire.frame(ScreenWire.T_VIEW_HELLO,
             Bytes().u8(version).u8(if (control) 1 else 0).str(name).apply {
-                if (publicKey.isNotEmpty() || preview != null) str(publicKey).str(signature).preview(preview)
+                if (publicKey.isNotEmpty() || preview != null || capabilities != 0) {
+                    str(publicKey).str(signature).preview(preview)
+                    if (capabilities != 0) u8(capabilities)
+                }
             }.done())
         is SourceHello -> ScreenWire.frame(ScreenWire.T_SOURCE_HELLO, Bytes().u8(version).str(name).str(model).done())
     }
@@ -225,12 +262,22 @@ sealed class ControlMsg {
         fun decode(type: Int, p: ByteArray): ControlMsg? {
             val r = Reader(p)
             return when (type) {
+                ScreenWire.T_TOUCH_FRAME -> {
+                    val w = r.u16()
+                    val h = r.u16()
+                    val count = r.u8()
+                    require(count <= 10 || count == 255)
+                    val points = if (count == 255) emptyList() else List(count) { Contact(r.u8(), r.u16(), r.u16()) }
+                    require(!r.hasMore())
+                    TouchFrame(w, h, points, count == 255)
+                }
                 ScreenWire.T_TOUCH -> Touch(r.u8(), r.u16(), r.u16(), r.u16(), r.u16())
                 ScreenWire.T_SCROLL -> Scroll(r.u16(), r.u16(), r.u16(), r.u16(), Float.fromBits(r.i32()), Float.fromBits(r.i32()))
                 ScreenWire.T_KEY -> Key(r.u8() == 1, r.i32(), r.i32())
                 ScreenWire.T_TEXT -> Text(p.decodeToString())
                 ScreenWire.T_BUTTON -> PhoneButton.of(r.u8())?.let(::Button)
                 ScreenWire.T_KEY_FRAME -> KeyFrame
+                ScreenWire.T_PING -> Ping(r.i32())
                 ScreenWire.T_PAUSE -> Pause(r.u8() == 1)
                 ScreenWire.T_SELECT_DISPLAY -> SelectDisplay(r.u8())
                 ScreenWire.T_TAP -> Tap(r.u8(), r.u8())
@@ -239,7 +286,18 @@ sealed class ControlMsg {
                     val version = r.u8()
                     val control = r.u8() == 1
                     val name = r.str()
-                    if (r.hasMore()) ViewHello(version, name, control, r.str(), r.str(), r.preview()) else ViewHello(version, name, control)
+                    if (!r.hasMore()) ViewHello(version, name, control) else {
+                        val publicKey = r.str()
+                        val signature = r.str()
+                        val preview = when (r.remaining) {
+                            0, 1 -> null
+                            in 5..Int.MAX_VALUE -> r.preview()
+                            else -> throw IllegalArgumentException("Short viewer capabilities")
+                        }
+                        val capabilities = if (r.hasMore()) r.u8() else 0
+                        require(!r.hasMore())
+                        ViewHello(version, name, control, publicKey, signature, preview, capabilities)
+                    }
                 }
                 ScreenWire.T_SOURCE_HELLO -> SourceHello(r.u8(), r.str(), r.str())
                 else -> null
@@ -296,7 +354,7 @@ private class Bytes(capacity: Int = 32) {
         u8(d.size); raw(d)
     }
     fun preview(spec: PreviewSpec?) = apply {
-        if (spec != null) u8(spec.display).u8(spec.fps).u8(spec.quality)
+        if (spec != null) u8(spec.display).u8(spec.fps).u8(spec.mbps).u16(spec.width).u16(spec.height)
     }
     fun done(): ByteArray = b.copyOf(n)
 }
@@ -304,6 +362,7 @@ private class Bytes(capacity: Int = 32) {
 private class Reader(private val b: ByteArray) {
     private var p = 0
     fun hasMore() = p < b.size
+    val remaining: Int get() = b.size - p
     fun u8(): Int {
         require(p < b.size) { "Short screen message" }
         return b[p++].toInt() and 0xFF
@@ -316,6 +375,6 @@ private class Reader(private val b: ByteArray) {
         require(p + k <= b.size) { "Short screen message" }
         return b.decodeToString(p, p + k).also { p += k }
     }
-    fun preview() = if (hasMore()) PreviewSpec(u8(), u8(), u8()) else null
+    fun preview() = if (hasMore()) PreviewSpec(u8(), u8(), u8(), u16(), u16()) else null
     fun rest(): ByteArray = b.copyOfRange(p, b.size).also { p = b.size }
 }

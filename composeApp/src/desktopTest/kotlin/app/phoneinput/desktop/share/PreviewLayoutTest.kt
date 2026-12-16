@@ -10,10 +10,27 @@ import kotlin.test.assertTrue
 
 class PreviewLayoutTest {
     @Test
+    fun virtualDisplayCanBeThePrimaryAwtDevice() {
+        assertEquals(0, virtualIndexForKeys(listOf("mtt-vdd", ""), "mtt-vdd"))
+        assertEquals(-1, virtualIndexForKeys(listOf("mtt-vdd", ""), "nvidia"))
+        assertEquals(-1, virtualIndexForKeys(listOf("mtt-vdd", "mtt-vdd"), "mtt-vdd"))
+        assertEquals(-1, virtualIndexForKeys(listOf("mtt-vdd", ""), ""))
+    }
+
+    @Test
+    fun resolutionIndependentFromBitrateAndFrameRate() {
+        val native = PreviewSpec(0, 60, 1)
+        assertEquals(3840 to 2160, native.outputSize(3840, 2160))
+        val tablet = native.copy(width = 2560, height = 1600)
+        assertEquals(2560 to 1440, tablet.outputSize(3840, 2160))
+        assertEquals(2560 to 1600, tablet.copy(fps = 20, mbps = 100).outputSize(2560, 1600))
+        assertEquals(1920 to 1200, tablet.copy(width = 1920, height = 1200).outputSize(2560, 1600))
+    }
+    @Test
     fun sideBySideTargetsUseEachDisplaysOwnScaleAndOrigin() {
         val layout = PreviewLayout.pair(
             Rectangle(0, 0, 1000, 500), Rectangle(-800, -100, 800, 800),
-            2000, 1000, 1000, 1000, 1920,
+            2000, 1000, 1000, 1000, PreviewSpec(2, 60, 30, 1920, 1200),
         )
         assertEquals(0 to 0, layout.point(0, 0, 1920, 640))
         assertEquals(999 to 499, layout.point(1279, 639, 1920, 640))

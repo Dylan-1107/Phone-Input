@@ -184,7 +184,7 @@ fun MicScreen(
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        if (maxWidth > maxHeight && maxHeight < 600.dp) {
+        if (maxWidth > maxHeight) {
             Column(Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp)) {
                 header()
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(24.dp)) {

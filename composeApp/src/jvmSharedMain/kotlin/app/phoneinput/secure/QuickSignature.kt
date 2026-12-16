@@ -50,6 +50,7 @@ internal fun QuickKind.accepts(argument: String): Boolean {
     if (this == QuickKind.Text) return true
     if (argument.isBlank() || '\n' in argument || '\r' in argument) return false
     return when (this) {
+        QuickKind.Focus -> argument in QuickKind.focusApps
         QuickKind.Shortcut -> Shortcut.parse(argument) != null
         QuickKind.Web -> try {
             val url = URI(argument)

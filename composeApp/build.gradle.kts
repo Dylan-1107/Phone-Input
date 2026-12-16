@@ -11,7 +11,7 @@ plugins {
 }
 
 /** App version for the APK and desktop installers; CI passes the tag (v1.2.3 → 1.2.3) with -PappVersion. */
-val appVersion = (findProperty("appVersion") as String?)?.removePrefix("v") ?: "1.4.1"
+val appVersion = (findProperty("appVersion") as String?)?.removePrefix("v") ?: "1.4.5"
 
 /** JavaCPP platform of the machine building the desktop app (installers are built on each OS). */
 val nativePlatform: String = run {
@@ -211,6 +211,9 @@ compose.desktop {
             targetFormats(TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb, TargetFormat.Rpm)
             packageName = "PhoneInput"
             windows {
+                packageVersion = appVersion
+                exePackageVersion = appVersion
+                msiPackageVersion = appVersion
                 // Fixed so each new MSI replaces the installed version (the value v1.0.0 shipped with).
                 upgradeUuid = "2CCCE26B-1393-384B-94A2-49ED8BCB690A"
                 // Start Menu entry and desktop shortcut; the .exe is jpackage's wrapper around the same MSI.

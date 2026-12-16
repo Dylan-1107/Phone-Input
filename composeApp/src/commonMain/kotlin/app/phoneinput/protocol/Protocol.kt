@@ -13,6 +13,8 @@ package app.phoneinput.protocol
 object PhoneInputProtocol {
     const val VERSION = 2
     const val AUDIO_PORT = 5823
+    const val OFFICE_AUDIO_PORT = 15823
+    const val OFFICE_SCREEN_PORT = 15826
     const val DISCOVERY_PORT = 5824
 
     /**

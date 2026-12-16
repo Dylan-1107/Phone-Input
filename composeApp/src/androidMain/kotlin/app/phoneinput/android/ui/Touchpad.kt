@@ -189,6 +189,8 @@ fun TouchpadSurface(
     modifier: Modifier = Modifier,
     hint: String? = null,
     dragLock: Boolean = false,
+    surface: Color = Color(0xFF0B0E13),
+    outline: Color = PmColors.BorderStrong,
 ) {
     val speed by settings.pointerSpeed.state.collectAsState()
     val scrollSpeed by settings.scrollSpeed.state.collectAsState()
@@ -206,9 +208,9 @@ fun TouchpadSurface(
     Box(
         modifier
             .clip(RoundedCornerShape(28.dp))
-            .background(Color(0xFF0B0E13))
+            .background(surface)
             .drawBehind { gravityField(gravity, 22.dp.toPx()) }
-            .border(1.dp, PmColors.BorderStrong, RoundedCornerShape(28.dp))
+            .border(1.dp, outline, RoundedCornerShape(28.dp))
             .semantics { contentDescription = touchpadDescription }
             .pointerInput(Unit) {
                 val slop = 8f * density

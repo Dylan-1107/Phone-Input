@@ -5,7 +5,13 @@ import app.phoneinput.ui.components.rise
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -70,12 +76,12 @@ private fun sentinelValue() = TextFieldValue(SENTINEL, TextRange(1))
 
 @Composable
 fun KeyboardScreen(stream: StreamUiState, settings: AppSettings, wide: Boolean, onBack: (() -> Unit)?) {
-    KeyboardPanel(stream, settings, wide, onBack, embedded = false)
+    KeyboardPanel(stream, settings, wide, onBack, onVoice = null)
 }
 
 @Composable
-internal fun KeyboardPanel(stream: StreamUiState, settings: AppSettings, wide: Boolean, onBack: (() -> Unit)?, embedded: Boolean) {
-    val live by settings.liveTyping.state.collectAsState()
+internal fun KeyboardPanel(stream: StreamUiState, settings: AppSettings, wide: Boolean, onBack: (() -> Unit)?, onVoice: (() -> Unit)?) {
+    val live = onVoice != null || settings.liveTyping.state.collectAsState().value
     val haptics by settings.keyHaptics.state.collectAsState()
     val view = LocalView.current
     var mods by remember { mutableIntStateOf(0) }
@@ -155,13 +161,72 @@ internal fun KeyboardPanel(stream: StreamUiState, settings: AppSettings, wide: B
         mods = 0
     }
 
+    @Composable
+    fun typingField(modifier: Modifier) {
+        Box(modifier, contentAlignment = Alignment.CenterStart) {
+            if (field.text.removePrefix(SENTINEL).isEmpty()) {
+                Text(if (onVoice != null) "实时输入" else stringResource(if (live) Res.string.input_type_live_hint else Res.string.input_type_enter_hint),
+                    color = if (onVoice != null) PmColors.Text else PmColors.TextFaint, fontSize = 15.sp)
+            }
+            BasicTextField(
+                value = field, onValueChange = ::onChange,
+                textStyle = TextStyle(color = PmColors.Text, fontSize = 16.sp, shadow = if (onVoice != null) ControlShadow else null),
+                cursorBrush = SolidColor(PmColors.Iris), singleLine = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None,
+                    autoCorrectEnabled = !live, imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { enter() }, onDone = { enter() }, onGo = { enter() }),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus),
+            )
+        }
+    }
+
+    if (onVoice != null) {
+        val visible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                typingField(Modifier.weight(1f).height(48.dp).background(ControlCard, Capsule).border(1.dp, ControlLine, Capsule)
+                    .clip(Capsule).clickable { focus.requestFocus(); ime?.show() }.padding(horizontal = 16.dp))
+                ModeButton("语音", PmIcons.Mic, onVoice)
+            }
+            if (!wide) {
+                ControlActions(settings.quickActions)
+                if (!visible) TouchpadSurface(settings, Modifier.weight(1f).fillMaxWidth(), surface = ControlCard, outline = ControlLine)
+                else androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+            }
+            val keys = if (fn) Modifier.horizontalScroll(rememberScrollState()) else Modifier
+            Row(Modifier.fillMaxWidth().then(keys), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                @Composable
+                fun button(label: String, bit: Int = 0, active: Boolean = mods and bit != 0, click: () -> Unit = { toggleMod(bit) }) {
+                    val shape = RoundedCornerShape(14.dp)
+                    val width = if (fn) Modifier.width(56.dp) else Modifier.weight(1f)
+                    Box(width.height(48.dp).clip(shape).background(if (active) PmColors.Iris.copy(alpha = .5f) else ControlCard)
+                        .border(1.dp, ControlLine, shape).clickable(onClick = click), contentAlignment = Alignment.Center) {
+                        Text(label, fontSize = 13.sp, textAlign = TextAlign.Center, maxLines = 1,
+                            color = PmColors.Text)
+                    }
+                }
+                if (fn) {
+                    button("Fn", active = true) { fn = false }
+                    (1..12).forEach { n -> button("F$n") { key(Keys.function(n)); fn = false } }
+                    return@Row
+                }
+                button("Esc") { key(Keys.ESCAPE) }
+                button("Tab") { key(Keys.TAB) }
+                button("Ctrl", Mods.CTRL)
+                button("Alt", Mods.ALT)
+                button("Win", Mods.META)
+                button("Shift", Mods.SHIFT)
+                button("Fn") { fn = true }
+            }
+        }
+        return
+    }
+
     BoxWithConstraints(Modifier.fillMaxSize()) {
-    // Landscape phone with the system keyboard up: only the field and one row of PC keys fit.
     val tight = maxHeight < 300.dp
-    val scroll = embedded && maxHeight < (if (fn) 260.dp else 212.dp)
-    val side = if (embedded) 0.dp else 16.dp
+    val side = 16.dp
     Column(Modifier.fillMaxSize().padding(start = side, end = side, top = if (tight) 2.dp else 4.dp, bottom = if (tight) 2.dp else 8.dp), verticalArrangement = Arrangement.spacedBy(if (tight) 4.dp else 8.dp)) {
-        if (!tight && !embedded) ScreenHeader(stringResource(Res.string.common_keyboard), onBack = onBack) {
+        if (!tight) ScreenHeader(stringResource(Res.string.common_keyboard), onBack = onBack) {
             KeyChip(
                 if (live) stringResource(Res.string.input_live) else stringResource(Res.string.input_on_enter),
                 onClick = { settings.liveTyping.set(!live) },
@@ -171,40 +236,14 @@ internal fun KeyboardPanel(stream: StreamUiState, settings: AppSettings, wide: B
             )
         }
         ControlGate(stream, Modifier.weight(1f).fillMaxWidth().rise(0)) {
-            val content = if (scroll) Modifier.fillMaxSize().verticalScroll(rememberScrollState()) else Modifier.fillMaxSize()
-            Column(content, verticalArrangement = Arrangement.spacedBy(if (embedded) 4.dp else 8.dp)) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = if (tight) 44.dp else 52.dp)
-                        .clip(RoundedCornerShape(PmRadius.Control))
-                        .background(PmColors.Surface)
-                        .border(1.dp, PmColors.IrisLine, RoundedCornerShape(PmRadius.Control))
-                        .padding(horizontal = 14.dp, vertical = if (tight) 8.dp else 12.dp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    val shown = field.text.removePrefix(SENTINEL)
-                    if (shown.isEmpty()) {
-                        Text(stringResource(if (live) Res.string.input_type_live_hint else Res.string.input_type_enter_hint), color = PmColors.TextFaint, fontSize = 15.sp)
-                    }
-                    BasicTextField(
-                        value = field,
-                        onValueChange = ::onChange,
-                        textStyle = TextStyle(color = PmColors.Text, fontSize = 16.sp),
-                        cursorBrush = SolidColor(PmColors.Iris),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(
-                            capitalization = KeyboardCapitalization.None,
-                            autoCorrectEnabled = !live,
-                            imeAction = ImeAction.Send,
-                        ),
-                        keyboardActions = KeyboardActions(onSend = { enter() }, onDone = { enter() }, onGo = { enter() }),
-                        modifier = Modifier.fillMaxWidth().focusRequester(focus),
-                    )
-                }
-                if (embedded || !tight) ShortcutRow()
-                if (embedded || !tight) BoxWithConstraints((if (scroll) Modifier.heightIn(min = 96.dp, max = 96.dp) else Modifier.weight(1f)).fillMaxWidth()) {
-                    if (embedded || maxHeight >= 96.dp) {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                typingField(Modifier.fillMaxWidth().heightIn(min = if (tight) 44.dp else 52.dp)
+                    .clip(RoundedCornerShape(PmRadius.Control)).background(PmColors.Surface)
+                    .border(1.dp, PmColors.IrisLine, RoundedCornerShape(PmRadius.Control))
+                    .padding(horizontal = 14.dp, vertical = if (tight) 8.dp else 12.dp))
+                if (!tight) ShortcutRow()
+                if (!tight) BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                    if (maxHeight >= 96.dp) {
                         TouchpadSurface(settings, Modifier.fillMaxSize(), hint = if (maxHeight >= 160.dp) stringResource(Res.string.input_touchpad) else null)
                     }
                 }

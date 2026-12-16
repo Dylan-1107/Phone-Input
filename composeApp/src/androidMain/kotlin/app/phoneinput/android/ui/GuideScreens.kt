@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -72,11 +73,8 @@ fun shareDownloadLink(context: Context) {
 @Composable
 fun WelcomeScreen(onDone: () -> Unit, onGuide: () -> Unit) {
     val context = LocalContext.current
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Column(
-            Modifier.widthIn(max = 560.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
-        ) {
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        val intro: @Composable () -> Unit = {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.size(180.dp).rise(0), contentAlignment = Alignment.Center) {
                     PulseRings(PmColors.Accent, Modifier.size(150.dp), rings = 3, periodMs = 2800, maxScale = 1.55f)
@@ -104,6 +102,8 @@ fun WelcomeScreen(onDone: () -> Unit, onGuide: () -> Unit) {
                     Capability(PmIcons.Keyboard, stringResource(Res.string.common_keyboard), true, Modifier.weight(1f))
                 }
             }
+        }
+        val setup: @Composable () -> Unit = {
             Text(stringResource(Res.string.settings_setup_steps), color = PmColors.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, fontFamily = PmDisplay, modifier = Modifier.padding(top = 12.dp).rise(5))
             Step(1, PmIcons.Monitor, stringResource(Res.string.settings_step_install_title), stringResource(Res.string.settings_step_install_body)) {
                 Text(DESKTOP_DOWNLOAD_SHORT, color = PmColors.Accent, fontSize = 13.sp, fontFamily = PmMono)
@@ -117,6 +117,18 @@ fun WelcomeScreen(onDone: () -> Unit, onGuide: () -> Unit) {
 
             AccentButton(stringResource(Res.string.settings_continue_installed), onClick = onDone, icon = PmIcons.ArrowRight, modifier = Modifier.fillMaxWidth(), height = 56.dp)
             OutlineButton(stringResource(Res.string.settings_read_guide), onClick = onGuide, modifier = Modifier.fillMaxWidth(), height = 48.dp)
+        }
+        val spacing = Arrangement.spacedBy(18.dp)
+        if (maxWidth >= 900.dp && maxWidth > maxHeight) {
+            Row(Modifier.widthIn(max = 1120.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+                horizontalArrangement = Arrangement.spacedBy(48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = spacing) { intro() }
+                Column(Modifier.weight(1.1f), verticalArrangement = spacing) { setup() }
+            }
+        } else Column(Modifier.widthIn(max = 560.dp).fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 20.dp), verticalArrangement = spacing) {
+            intro()
+            setup()
         }
     }
 }

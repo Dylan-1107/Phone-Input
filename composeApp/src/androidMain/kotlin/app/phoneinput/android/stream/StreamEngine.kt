@@ -340,7 +340,8 @@ class StreamEngine(
                 }
 
                 val l = link
-                if (acked && now - lastPongMs > PhoneInputProtocol.SESSION_TIMEOUT_MS) acked = false
+                val pongTimeout = if (host.remoteOffice) 8_000L else PhoneInputProtocol.SESSION_TIMEOUT_MS
+                if (acked && now - lastPongMs > pongTimeout) acked = false
                 if (l != null && !acked && now - lastHello >= 500) {
                     if (now - lastHello > 2_000) Log.d(TAG, "Sending Hello via $l")
                     l.send(Packet.Hello(sessionId, PhoneInputProtocol.SAMPLE_RATE, PhoneInputProtocol.CHANNELS, deviceName, codecs, viewerTrust = true))
@@ -427,8 +428,10 @@ class StreamEngine(
                     // answered is reported quickly instead of showing "Connecting…" forever.
                     val giveUpAfter = when {
                         !everAcked && host.transport == Transport.Bluetooth -> BLUETOOTH_CONNECT_TIMEOUT_MS
+                        !everAcked && host.remoteOffice -> 15_000L
                         !everAcked -> FIRST_CONNECT_TIMEOUT_MS
                         settings.autoReconnect.value -> Long.MAX_VALUE
+                        host.remoteOffice -> 10_000L
                         else -> 5_000L
                     }
                     if (now - lostSince > giveUpAfter) {

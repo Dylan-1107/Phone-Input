@@ -169,6 +169,8 @@ class PhoneScreenSession(
                                 }
                             }
                         }
+                        is ServerMsg.Patch -> throw IOException("Unexpected screen patch")
+                        is ServerMsg.Pong -> Unit
                         is ServerMsg.Error -> throw IOException(msg.message)
                         is ServerMsg.ControlReady -> {
                             Log.i("Phone screen: the phone ${if (msg.ready) "accepts" else "doesn't accept"} mouse and keyboard input")

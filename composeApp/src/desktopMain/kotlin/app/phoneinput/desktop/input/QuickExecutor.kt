@@ -22,7 +22,7 @@ internal fun InputRouter.executeQuick(p: Packet.QuickRequest): Packet.QuickReply
     if (!p.kind.accepts(p.argument)) return result(QuickStatus.Invalid)
     val arg = p.argument
     val failure = when (p.kind) {
-        QuickKind.Program -> QuickStatus.ProgramFailed
+        QuickKind.Program, QuickKind.Focus -> QuickStatus.ProgramFailed
         QuickKind.Command -> QuickStatus.CommandFailed
         QuickKind.Web -> QuickStatus.BrowserFailed
         else -> QuickStatus.InputFailed
@@ -32,7 +32,9 @@ internal fun InputRouter.executeQuick(p: Packet.QuickRequest): Packet.QuickReply
             QuickKind.Program -> {
                 val file = File(arg.removeSurrounding("\""))
                 if (!file.isAbsolute || !file.isFile) return result(failure)
-                ProcessBuilder(file.path).startQuietly()
+                if (HostInfo.os == HostOs.Windows && file.extension.equals("exe", true)) {
+                    if (!WindowsFocus.activate(file.canonicalPath)) return result(failure)
+                } else ProcessBuilder(file.path).startQuietly()
             }
             QuickKind.Command -> {
                 val process = if (HostInfo.os == HostOs.Windows) {
@@ -43,6 +45,10 @@ internal fun InputRouter.executeQuick(p: Packet.QuickRequest): Packet.QuickReply
                 if (task.exitValue() != 0) return result(QuickStatus.Exit, task.exitValue())
             }
             QuickKind.Web -> Desktop.getDesktop().browse(URI(arg))
+            QuickKind.Focus -> {
+                if (HostInfo.os != HostOs.Windows) return result(QuickStatus.Unsupported)
+                if (!WindowsFocus.activate(arg)) return result(failure)
+            }
             QuickKind.Shortcut -> synchronized(this) {
                 val shortcut = Shortcut.parse(arg) ?: return result(QuickStatus.Invalid)
                 val (key, mods) = shortcut

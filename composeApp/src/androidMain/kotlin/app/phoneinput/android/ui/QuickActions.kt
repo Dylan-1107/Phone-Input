@@ -2,6 +2,12 @@ package app.phoneinput.android.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import app.phoneinput.android.focusActions
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -67,6 +73,57 @@ private val icons = listOf(
     ActionIcon("", null, Res.string.quick_initial),
 )
 private val shortcuts = listOf("Ctrl+C", "Ctrl+V", "Alt+Tab", "Win+D", "PrintScreen", "Win+L")
+
+private val controlPresets = focusActions + listOf(
+    "复制" to "Ctrl+C", "粘贴" to "Ctrl+V", "撤销" to "Ctrl+Z", "切换应用" to "Alt+Tab",
+    "显示桌面" to "Win+D", "截图" to "PrintScreen", "锁屏" to "Win+L", "播放/暂停" to "PlayPause",
+    "音量减" to "VolumeDown", "音量加" to "VolumeUp",
+).map { (name, keys) -> QuickAction(name, "", QuickKind.Shortcut, keys) }
+
+@Composable
+internal fun ControlActions(store: QuickActionStore) {
+    val actions by store.controlState.collectAsState()
+    var editing by rememberSaveable { mutableStateOf<Int?>(null) }
+    var menu by remember { mutableStateOf(false) }
+    var failure by remember { mutableStateOf<Packet.QuickReply?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        actions.forEachIndexed { index, action ->
+            key(index, action) {
+                QuickTile(action, true, Modifier, { editing = index }, { failure = it }, true)
+            }
+        }
+        Box {
+            Box(Modifier.height(48.dp).clip(Capsule).background(ControlCard).drawBehind {
+                val dash = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()))
+                drawRoundRect(PmColors.TextMuted, cornerRadius = CornerRadius(size.height / 2), style = Stroke(2.dp.toPx(), pathEffect = dash))
+            }.clickable(role = Role.Button) { menu = true }.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                Text("＋ 添加", color = PmColors.Text, fontSize = 14.sp)
+            }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = ControlDialog) {
+                DropdownMenuItem(text = { Text("自定义") }, onClick = { menu = false; editing = actions.size })
+                controlPresets.filterNot { item -> actions.any { it.kind == item.kind && it.argument == item.argument } }.forEach { item ->
+                    DropdownMenuItem(text = { Text(item.name) }, onClick = { menu = false; store.saveControl(actions.size, item) })
+                }
+            }
+        }
+    }
+    editing?.let { index ->
+        val action = actions.getOrNull(index)
+        ActionEditor(action ?: QuickAction("", "", QuickKind.Shortcut, ""), onDismiss = { editing = null },
+            remove = if (action == null) null else ({ store.saveControl(index, null); editing = null })) {
+            store.saveControl(index, it)
+            editing = null
+        }
+    }
+    failure?.let { reply ->
+        val message = if (reply.status == QuickStatus.ProgramFailed) "未能切到应用窗口，请检查电脑上的安装位置" else reason(reply)
+        LaunchedEffect(reply) {
+            android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+            failure = null
+        }
+    }
+}
 
 @Composable
 internal fun QuickActionsBlock(store: QuickActionStore, stream: StreamUiState, modifier: Modifier, compact: Boolean = false) {
@@ -135,7 +192,8 @@ private fun QuickTile(action: QuickAction, connected: Boolean, modifier: Modifie
             )
     val background = when (success) { true -> PmColors.AccentBg; false -> PmColors.DangerBg; null -> PmColors.Surface }
     if (compact) {
-        Row(modifier.heightIn(min = 40.dp).clip(RoundedCornerShape(50)).background(background).then(touch).padding(horizontal = 12.dp),
+        Row(modifier.heightIn(min = 48.dp).clip(Capsule).background(if (success == null) ControlCard else background.copy(alpha = .4f))
+            .border(1.dp, ControlLine, Capsule).then(touch).padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (pending) CircularProgressIndicator(Modifier.size(16.dp), color = tint, strokeWidth = 2.dp)
             else (when (success) { true -> PmIcons.Check; false -> PmIcons.Alert; null -> image })?.let {
@@ -190,7 +248,7 @@ private fun reason(reply: Packet.QuickReply): String {
 }
 
 private val QuickKind.title: StringResource get() = when (this) {
-    QuickKind.Program -> Res.string.quick_program
+    QuickKind.Program, QuickKind.Focus -> Res.string.quick_program
     QuickKind.Command -> Res.string.quick_command
     QuickKind.Shortcut -> Res.string.quick_shortcut
     QuickKind.Text -> Res.string.quick_text
@@ -198,7 +256,7 @@ private val QuickKind.title: StringResource get() = when (this) {
 }
 
 @Composable
-private fun ActionEditor(action: QuickAction, onDismiss: () -> Unit, save: (QuickAction) -> Unit) {
+private fun ActionEditor(action: QuickAction, onDismiss: () -> Unit, remove: (() -> Unit)? = null, save: (QuickAction) -> Unit) {
     var name by rememberSaveable { mutableStateOf(action.name) }
     var icon by rememberSaveable { mutableStateOf(icons.find { it.id == action.icon }?.id.orEmpty()) }
     var kind by rememberSaveable { mutableStateOf(action.kind) }
@@ -207,16 +265,18 @@ private fun ActionEditor(action: QuickAction, onDismiss: () -> Unit, save: (Quic
     val argument = if (kind == QuickKind.Text || kind == QuickKind.Command) value else value.trim()
     val valid = remember(kind, argument) { kind.accepts(argument) }
     val invalid = value.isNotEmpty() && !valid
+    val control = remove != null || action.name.isEmpty()
+    val fieldColor = if (control) ControlCard else PmColors.Surface2
     val label = when (kind) {
-        QuickKind.Program -> Res.string.quick_path
+        QuickKind.Program, QuickKind.Focus -> Res.string.quick_path
         QuickKind.Command -> Res.string.quick_line
         QuickKind.Shortcut -> Res.string.quick_keys
         QuickKind.Text -> Res.string.quick_content
         QuickKind.Web -> Res.string.quick_url
     }
     AlertDialog(
-        onDismissRequest = onDismiss, containerColor = PmColors.Surface,
-        title = { Text(stringResource(Res.string.quick_edit), color = PmColors.Text) },
+        onDismissRequest = onDismiss, containerColor = if (control) ControlDialog else PmColors.Surface,
+        title = { Text(if (action.name.isEmpty()) "添加快捷操作" else stringResource(Res.string.quick_edit), color = PmColors.Text) },
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
@@ -225,16 +285,24 @@ private fun ActionEditor(action: QuickAction, onDismiss: () -> Unit, save: (Quic
                 )
                 Box {
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(PmRadius.Key)).background(PmColors.Surface2)
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(PmRadius.Key)).background(fieldColor)
                             .clickable(role = Role.Button) { picking = true }.heightIn(min = 48.dp).padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(stringResource(Res.string.quick_type), Modifier.weight(1f), color = PmColors.TextMuted)
-                        Text(stringResource(kind.title), color = PmColors.Text)
+                        Text(if (kind == QuickKind.Focus) value else stringResource(kind.title), color = PmColors.Text)
                         Icon(PmIcons.ChevronDown, null, Modifier.padding(start = 6.dp).size(18.dp), tint = PmColors.Iris)
                     }
-                    DropdownMenu(expanded = picking, onDismissRequest = { picking = false }, containerColor = PmColors.Surface2) {
-                        QuickKind.entries.forEach { option ->
+                    DropdownMenu(expanded = picking, onDismissRequest = { picking = false }, containerColor = if (control) ControlDialog else PmColors.Surface2) {
+                        if (control) QuickKind.focusApps.forEach { app ->
+                            DropdownMenuItem(text = { Text(app) }, onClick = {
+                                if (name.isBlank() || name == value) name = app
+                                kind = QuickKind.Focus
+                                value = app
+                                picking = false
+                            })
+                        }
+                        QuickKind.entries.filterNot { it == QuickKind.Focus }.forEach { option ->
                             DropdownMenuItem(
                                 text = { Text(stringResource(option.title)) },
                                 onClick = {
@@ -245,7 +313,7 @@ private fun ActionEditor(action: QuickAction, onDismiss: () -> Unit, save: (Quic
                         }
                     }
                 }
-                OutlinedTextField(
+                if (kind != QuickKind.Focus) OutlinedTextField(
                     value, { value = it }, modifier = Modifier.fillMaxWidth(),
                     label = { Text(stringResource(label)) },
                     singleLine = kind != QuickKind.Text, maxLines = if (kind == QuickKind.Text) 5 else 1,
@@ -272,7 +340,7 @@ private fun ActionEditor(action: QuickAction, onDismiss: () -> Unit, save: (Quic
                                     val tint = if (selected) PmColors.IrisSoft else PmColors.TextBody
                                     Box(
                                         Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(PmRadius.Key))
-                                            .background(if (selected) PmColors.IrisLine else PmColors.Surface2)
+                                            .background(if (selected) PmColors.IrisLine else fieldColor)
                                             .selectable(selected, role = Role.RadioButton) { icon = choice.id },
                                         contentAlignment = Alignment.Center,
                                     ) {
@@ -295,6 +363,11 @@ private fun ActionEditor(action: QuickAction, onDismiss: () -> Unit, save: (Quic
                 Text(stringResource(Res.string.connect_save))
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.common_cancel)) } },
+        dismissButton = {
+            Row {
+                if (remove != null) TextButton(onClick = remove) { Text("删除", color = PmColors.Danger) }
+                TextButton(onClick = onDismiss) { Text(stringResource(Res.string.common_cancel)) }
+            }
+        },
     )
 }

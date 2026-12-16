@@ -1,11 +1,12 @@
 package app.phoneinput.protocol
 
 enum class QuickKind(val code: Int) {
-    Program(1), Command(2), Shortcut(3), Text(4), Web(5);
+    Program(1), Command(2), Shortcut(3), Text(4), Web(5), Focus(6);
 
     companion object {
         // 一个动作必须完整放进一个包，给签名、公钥和包头留出空间。
         const val MAX_BYTES = 1200
+        internal val focusApps = listOf("Orca", "Chrome", "Codex", "Magpie")
     }
 }
 

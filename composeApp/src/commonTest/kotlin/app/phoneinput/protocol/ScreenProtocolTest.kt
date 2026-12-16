@@ -94,8 +94,8 @@ class ScreenProtocolTest {
 
     @Test
     fun invalidPreviewTargetsAreRejectedOnDecode() {
-        val packet = ControlMsg.ViewHello(1, "A", true, preview = PreviewSpec(0, 20, 95)).encode()
-        for ((offset, value) in listOf(3 to 3, 2 to 0, 2 to 61, 1 to 0, 1 to 101)) {
+        val packet = ControlMsg.ViewHello(1, "A", true, preview = PreviewSpec(0, 20, 95), capabilities = ScreenWire.CAP_DIRTY_PATCH).encode()
+        for ((offset, value) in listOf(8 to 3, 7 to 0, 7 to 121, 6 to 0, 6 to 101, 5 to 1, 2 to 1)) {
             val malformed = packet.copyOf().apply { this[size - offset] = value.toByte() }
             assertFailsWith<IllegalArgumentException> { decodeAll(malformed, server = false) }
         }
@@ -109,11 +109,22 @@ class ScreenProtocolTest {
             ServerMsg.State(control = false, paused = true),
             ServerMsg.ApprovalRequired,
             ServerMsg.Hello(1, "PC", 0, PreviewSpec(PreviewSpec.BOTH, 60, 100)),
+            ServerMsg.Patch(64, 128, 32, 16, 42, byteArrayOf(1, 2, 3)),
+            ServerMsg.Pong(17),
         )
         for (m in server) {
             val f = m.encode()
             val (type, payload) = ScreenFrameReader().feed(f, 0, f.size).single()
-            assertEquals(m, ServerMsg.decode(type, payload))
+            val decoded = ServerMsg.decode(type, payload)
+            if (m is ServerMsg.Patch) {
+                val patch = assertIs<ServerMsg.Patch>(decoded)
+                assertEquals(m.x, patch.x)
+                assertEquals(m.y, patch.y)
+                assertEquals(m.width, patch.width)
+                assertEquals(m.height, patch.height)
+                assertEquals(m.ptsUs, patch.ptsUs)
+                assertContentEquals(m.data, patch.data)
+            } else assertEquals(m, decoded)
         }
         val control = listOf(
             ControlMsg.SelectDisplay(1),
@@ -125,6 +136,12 @@ class ScreenProtocolTest {
             ControlMsg.ViewHello(1, "手机", false, preview = PreviewSpec(PreviewSpec.MAIN, 45, 55)),
             ControlMsg.SourceHello(1, "Pixel 8", "Pixel 8 Pro"),
             ControlMsg.Touch(ScreenWire.TOUCH_HOVER, 5, 6, 100, 200),
+            ControlMsg.ViewHello(1, "Pad", true, preview = PreviewSpec(0, 120, 100, 2560, 1600)),
+            ControlMsg.ViewHello(1, "Pad", true, "key", "signature", PreviewSpec(0, 120, 100), ScreenWire.CAP_DIRTY_PATCH),
+            ControlMsg.Ping(17),
+            ControlMsg.TouchFrame(2560, 1600, listOf(ControlMsg.Contact(0, 0, 0), ControlMsg.Contact(7, 2559, 1599))),
+            ControlMsg.TouchFrame(2560, 1600, emptyList()),
+            ControlMsg.TouchFrame(2560, 1600, emptyList(), cancel = true),
         )
         for (m in control) {
             val f = m.encode()

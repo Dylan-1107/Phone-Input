@@ -7,6 +7,7 @@ import app.phoneinput.audio.NoiseSuppression
 import app.phoneinput.audio.SpeechThreshold
 import app.phoneinput.protocol.HostOs
 import app.phoneinput.protocol.PhoneInputProtocol
+import app.phoneinput.protocol.ScreenWire
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -43,8 +44,15 @@ data class Host(
     val os: HostOs,
     val customName: Boolean = false,
     val transport: Transport = Transport.WiFi,
+    val officeRelay: Boolean = false,
 ) {
     val usb: Boolean get() = transport == Transport.Usb
+    internal val screenPort: Int get() = if (officeRelay) PhoneInputProtocol.OFFICE_SCREEN_PORT else ScreenWire.SCREEN_PORT
+    internal val directOffice: Boolean get() = transport == Transport.WiFi &&
+        address == "100.81.177.63" && port == PhoneInputProtocol.AUDIO_PORT
+    internal val remoteOffice: Boolean get() = officeRelay || directOffice
+    internal val homeRelayHost: Boolean get() = transport == Transport.WiFi && port == PhoneInputProtocol.AUDIO_PORT &&
+        (name.equals("16super", true) || customName && address == "192.168.1.240")
 
     val key: String get() = when (transport) {
         Transport.WiFi -> "$address:$port"
@@ -58,6 +66,8 @@ data class Host(
         fun bluetooth(name: String, address: String) = Host(name, address, 0, HostOs.Unknown, transport = Transport.Bluetooth)
     }
 }
+
+internal data class FloatingControlPosition(val x: Float, val y: Float)
 
 /** User preferences, persisted in SharedPreferences and observable as StateFlows. */
 class AppSettings private constructor(context: Context) {
@@ -126,8 +136,11 @@ class AppSettings private constructor(context: Context) {
     /** Keyboard: true sends each key as typed; false sends the line on Enter. */
     val liveTyping = BoolPref("liveTyping", true)
     val suixinKeyboard = BoolPref("suixinKeyboard", false)
-    val previewFps = FloatPref("previewFps", 24f, 1f..60f)
-    val previewQuality = FloatPref("previewQuality", 75f, 1f..100f)
+    val previewFps = FloatPref("previewFps", 60f, 1f..120f)
+    val previewMbps = FloatPref("previewMbps", prefs.getFloat("previewQuality", 40f), 1f..100f)
+    var previewResolution: String
+        get() = prefs.getString("previewResolution", null) ?: "host"
+        set(value) { prefs.edit().putString("previewResolution", value).apply() }
     var previewMode: Int
         get() = prefs.getInt("previewMode", 0)
         set(value) { prefs.edit().putInt("previewMode", value).apply() }
@@ -136,6 +149,17 @@ class AppSettings private constructor(context: Context) {
     fun computerKey(slot: Int): String? = prefs.getString("suixinComputer$slot", null)
     fun bindComputer(slot: Int, host: Host) {
         prefs.edit().putString("suixinComputer$slot", host.key).apply()
+    }
+    internal fun floatingControlPosition(id: String, x: Float, y: Float) = FloatingControlPosition(
+        prefs.getFloat("suixinDock_${id}_x", x).coerceIn(0f, 1f),
+        prefs.getFloat("suixinDock_${id}_y", y).coerceIn(0f, 1f),
+    )
+
+    internal fun saveFloatingControlPosition(id: String, position: FloatingControlPosition) {
+        prefs.edit()
+            .putFloat("suixinDock_${id}_x", position.x.coerceIn(0f, 1f))
+            .putFloat("suixinDock_${id}_y", position.y.coerceIn(0f, 1f))
+            .apply()
     }
     val keyHaptics = BoolPref("keyHaptics", true)
 
@@ -217,7 +241,8 @@ class AppSettings private constructor(context: Context) {
     /** Replaces [old] with [updated] (rename and/or new address), keeping its position. */
     fun updateHost(old: Host, updated: Host) {
         val list = _savedHosts.value.filter { it.key == old.key || it.key != updated.key }
-        writeSavedHosts(list.map { if (it.key == old.key) updated else it })
+        val replacement = if (old.key == updated.key) updated.copy(officeRelay = old.officeRelay) else updated
+        writeSavedHosts(list.map { if (it.key == old.key) replacement else it })
     }
 
     fun removeHost(host: Host) = writeSavedHosts(_savedHosts.value.filter { it.key != host.key })
@@ -237,6 +262,7 @@ class AppSettings private constructor(context: Context) {
                     .put("custom", it.customName)
                     .put("address", it.address)
                     .put("port", it.port)
+                    .put("officeRelay", it.officeRelay)
                     .put("os", it.os.code),
             )
         }
@@ -256,6 +282,7 @@ class AppSettings private constructor(context: Context) {
                         port = o.optInt("port", PhoneInputProtocol.AUDIO_PORT),
                         os = HostOs.of(o.optInt("os", 0)),
                         customName = o.optBoolean("custom", false),
+                        officeRelay = o.optBoolean("officeRelay", false),
                     )
                 }
             }.getOrDefault(emptyList())

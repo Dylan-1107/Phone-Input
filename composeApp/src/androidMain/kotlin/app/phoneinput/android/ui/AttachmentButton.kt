@@ -6,6 +6,8 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.background
+import androidx.compose.ui.Modifier
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -14,7 +16,6 @@ import androidx.compose.ui.platform.LocalContext
 import app.phoneinput.android.Host
 import app.phoneinput.android.Transport
 import app.phoneinput.android.stream.PhoneIdentity
-import app.phoneinput.protocol.ScreenWire
 import app.phoneinput.transfer.Attachment
 import app.phoneinput.transfer.sendAttachment
 import app.phoneinput.ui.components.BarIconButton
@@ -69,9 +70,9 @@ internal fun AttachmentButton(host: Host, alias: String, allowed: Boolean) {
             !allowed -> result = "发送附件" to "请先在电脑端允许这台手机控制"
             else -> picker.launch(arrayOf("*/*"))
         }
-    }) else Text("$progress%")
+    }, Modifier.background(ControlCard, Capsule)) else Text("$progress%")
     result?.let { (title, message) ->
-        AlertDialog(onDismissRequest = { result = null }, title = { Text(title) },
+        AlertDialog(onDismissRequest = { result = null }, title = { Text(title) }, containerColor = ControlDialog,
             text = { SelectionContainer { Text(message) } },
             confirmButton = { TextButton(onClick = { result = null }) { Text("确定") } })
     }
@@ -89,7 +90,7 @@ private fun transmit(resolver: ContentResolver, uri: Uri, cache: File, host: Hos
         }
     }
     val mime = resolver.getType(uri) ?: "application/octet-stream"
-    val target = InetSocketAddress(host.address, ScreenWire.SCREEN_PORT)
+    val target = InetSocketAddress(host.address, host.screenPort)
     val keys = PhoneIdentity.keys ?: throw IOException("无法验证手机身份")
     fun send(input: java.io.InputStream) = sendAttachment(socket, target, keys, alias, Attachment(name, size, mime), input) {
         progress((it.toDouble() / size * 100).toInt())
