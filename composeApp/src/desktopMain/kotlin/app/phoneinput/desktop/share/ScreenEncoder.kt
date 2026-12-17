@@ -68,7 +68,12 @@ class ScreenEncoder(
     private val pkt: AVPacket = av_packet_alloc()
     private val sws: SwsContext?
     private val src: BytePointer?
+    private var srcPixels: IntPointer? = null
     private var capture: DesktopDuplication? = null
+    internal var lastScaleNs = 0L
+        private set
+    internal var lastEncodeNs = 0L
+        private set
     internal val direct get() = capture != null
     internal val updated get() = capture?.updated ?: true
     private val scaled = srcWidth != width || srcHeight != height
@@ -119,6 +124,7 @@ class ScreenEncoder(
             sws = null
         } else {
             src = if (direct) null else BytePointer(srcWidth.toLong() * srcHeight * 4)
+            srcPixels = src?.let(::IntPointer)
             if (direct) {
                 texture = av_frame_alloc()
                 downloaded = av_frame_alloc()
@@ -174,28 +180,35 @@ class ScreenEncoder(
      */
     fun encode(pixels: IntArray, keyFrame: Boolean): List<EncodedFrame> {
         val src = checkNotNull(src)
-        IntPointer(src).put(pixels, 0, minOf(pixels.size, srcWidth * srcHeight))
+        val scaleStarted = System.nanoTime()
+        checkNotNull(srcPixels).put(pixels, 0, minOf(pixels.size, srcWidth * srcHeight))
         av_frame_make_writable(frame)
         val srcData = PointerPointer<BytePointer>(1).put(src)
         val srcStride = IntPointer(1).put(srcWidth * 4)
         sws_scale(sws, srcData, srcStride, 0, srcHeight, frame.data(), frame.linesize())
         srcData.deallocate()
         srcStride.deallocate()
+        lastScaleNs = System.nanoTime() - scaleStarted
         return encodeFrame(keyFrame)
     }
 
     internal fun captureDesktop(): Boolean {
+        lastScaleNs = 0L
         val desktop = checkNotNull(capture)
         val input = texture ?: return desktop.grab(frame)
         if (!desktop.grab(input)) return false
         if (!desktop.updated) return true
         val pixels = checkNotNull(downloaded)
         if (av_hwframe_transfer_data(pixels, input, 0) < 0 || av_frame_make_writable(frame) < 0) return false
-        return sws_scale(sws, pixels.data(), pixels.linesize(), 0, srcHeight, frame.data(), frame.linesize()) == height
+        val scaleStarted = System.nanoTime()
+        val scaledRows = sws_scale(sws, pixels.data(), pixels.linesize(), 0, srcHeight, frame.data(), frame.linesize())
+        lastScaleNs = System.nanoTime() - scaleStarted
+        return scaledRows == height
     }
 
     internal fun encodeFrame(keyFrame: Boolean): List<EncodedFrame> {
         val c = ctx ?: return emptyList()
+        val encodeStarted = System.nanoTime()
         frame.pts(frameIndex++)
         if (keyFrame) {
             frame.pict_type(AV_PICTURE_TYPE_I)
@@ -204,7 +217,10 @@ class ScreenEncoder(
             frame.pict_type(AV_PICTURE_TYPE_NONE)
             frame.flags(frame.flags() and AV_FRAME_FLAG_KEY.inv())
         }
-        if (avcodec_send_frame(c, frame) < 0) return emptyList()
+        if (avcodec_send_frame(c, frame) < 0) {
+            lastEncodeNs = System.nanoTime() - encodeStarted
+            return emptyList()
+        }
         val out = ArrayList<EncodedFrame>(1)
         while (avcodec_receive_packet(c, pkt) >= 0) {
             val bytes = ByteArray(pkt.size())
@@ -214,6 +230,7 @@ class ScreenEncoder(
             out += EncodedFrame(rest, config, key || config != null, pkt.pts() * 1_000_000L / fps)
             av_packet_unref(pkt)
         }
+        lastEncodeNs = System.nanoTime() - encodeStarted
         return out
     }
 

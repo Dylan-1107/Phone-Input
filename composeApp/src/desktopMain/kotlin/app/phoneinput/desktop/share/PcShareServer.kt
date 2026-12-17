@@ -549,6 +549,8 @@ class PcShareServer(
                 val refresh = if (preview != null) PreviewRefresh() else null
                 var first = true
                 var captureNs = 0L
+                var dirtyNs = 0L
+                var scaleNs = 0L
                 var encodeNs = 0L
                 var sendNs = 0L
                 var since = System.nanoTime()
@@ -585,9 +587,14 @@ class PcShareServer(
                     }
                     if (!running || paused || restart) continue
                     val pixels = shot?.let { (it.raster.dataBuffer as DataBufferInt).data }
+                    val acquired = System.nanoTime()
                     val dirty = if (pixels != null && refresh != null) refresh.changedRegion(pixels, inputWidth, inputHeight) else null
                     val updated = if (pixels != null) dirty != null else enc.updated
                     val captured = System.nanoTime()
+                    val scaleDuringCapture = if (enc.direct) enc.lastScaleNs else 0L
+                    captureNs += ((acquired - start) - scaleDuringCapture).coerceAtLeast(0L)
+                    dirtyNs += captured - acquired
+                    scaleNs += scaleDuringCapture
                     val key = keyFrame
                     if (key) keyFrame = false
                     inputs++
@@ -611,6 +618,10 @@ class PcShareServer(
                         if (pixels == null || enc.direct) enc.encodeFrame(key) else enc.encode(pixels, key)
                     } else emptyList()
                     val encoded = System.nanoTime()
+                    if (encode && smallPatch == null) {
+                        if (pixels != null && !enc.direct) scaleNs += enc.lastScaleNs
+                        encodeNs += enc.lastEncodeNs
+                    }
                     val before = frames
                     var sentKey = false
                     for (f in packets) {
@@ -633,9 +644,7 @@ class PcShareServer(
                         Log.i("Preview initMs=${(initialized - began) / 1_000_000} firstSentMs=${(now - began) / 1_000_000}")
                         first = false
                     }
-                    captureNs += captured - start
                     if (encode) {
-                        encodeNs += encoded - captured
                         sendNs += now - encoded
                     }
                     if (now - since >= 5_000_000_000L) {
@@ -644,7 +653,8 @@ class PcShareServer(
                         publish(fps = actualFps)
                         if (preview != null && (frames > 0 || sentPatches > 0)) {
                             Log.i("Preview output ${w}x$h: $actualFps fps, ${bytes * 8_000_000L / elapsed} kbit/s, " +
-                                "capture=${captureNs / inputs / 1000}us encode=${if (attempts == 0) 0 else encodeNs / attempts / 1000}us send=${if (frames == 0) 0 else sendNs / frames / 1000}us " +
+                                "capture=${captureNs / inputs / 1000}us dirty=${dirtyNs / inputs / 1000}us scale=${scaleNs / inputs / 1000}us " +
+                                "encode=${if (attempts == 0) 0 else encodeNs / attempts / 1000}us send=${if (frames == 0) 0 else sendNs / frames / 1000}us " +
                                 "updates=$updates inputs=$inputs sent=$sentUnits patches=$sentPatches patchPixels=$patchPixels full=$sentFull " +
                                 "elapsedMs=${elapsed / 1_000_000} skipped=${inputs - attempts - sentPatches}")
                         }
@@ -658,6 +668,8 @@ class PcShareServer(
                         frames = 0
                         bytes = 0L
                         captureNs = 0L
+                        dirtyNs = 0L
+                        scaleNs = 0L
                         encodeNs = 0L
                         sendNs = 0L
                         since = now

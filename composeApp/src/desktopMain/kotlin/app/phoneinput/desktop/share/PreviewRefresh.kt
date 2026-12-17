@@ -31,12 +31,13 @@ internal class PreviewRefresh {
                     maxX = maxOf(maxX, last)
                     minY = minOf(minY, y)
                     maxY = y
+                    pixels.copyInto(previous, row, row, row + width)
                 }
             }
         } else if (!pixels.contentEquals(previous)) {
             minX = 0; minY = 0; maxX = pixels.size - 1; maxY = 0
+            pixels.copyInto(previous)
         }
-        pixels.copyInto(previous)
         return if (maxX < 0) null else DirtyRect(minX, minY, maxX - minX + 1, maxY - minY + 1)
     }
 
