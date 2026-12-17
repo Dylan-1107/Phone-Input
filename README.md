@@ -49,7 +49,7 @@ One Kotlin Multiplatform module, `composeApp` (Compose Multiplatform 1.11, Kotli
 
 ## Download
 
-Get the latest build from [Releases](https://github.com/Dr-At0mic/Phone-Input/releases):
+Get the latest build from [Releases](https://github.com/OuO1107/Phone-Input/releases):
 
 | Platform | File |
 |---|---|
@@ -64,7 +64,7 @@ Linux support is **beta**: it has not yet been tested end to end on real hardwar
 
 ## Updates
 
-PhoneInput updates itself from this repository's [Releases](https://github.com/Dr-At0mic/Phone-Input/releases):
+PhoneInput updates itself from this repository's [Releases](https://github.com/OuO1107/Phone-Input/releases):
 
 - It checks when it starts and every few hours (desktop) or when you open it (Android), then downloads the new version in the background. Android only downloads on Wi-Fi or another unmetered network. Each download is checked against the release's `SHA256SUMS.txt`.
 - When the download is ready, a banner offers **Restart to update** (desktop) or **Install** (Android). Nothing installs until you choose it.

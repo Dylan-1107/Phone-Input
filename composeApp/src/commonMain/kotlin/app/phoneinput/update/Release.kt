@@ -39,7 +39,7 @@ data class Release(
 
 /** Where updates come from: the GitHub releases of the project, published by CI for each v* tag. */
 object ReleaseFeed {
-    const val REPO = "Dr-At0mic/Phone-Input"
+    const val REPO = "OuO1107/Phone-Input"
     const val LATEST_API = "https://api.github.com/repos/$REPO/releases/latest"
     const val RELEASES_PAGE = "https://github.com/$REPO/releases/latest"
 

@@ -6,7 +6,7 @@ PhoneInput turns your Android phone into your computer's **microphone, speaker, 
 |---|---|
 | The **PhoneInput** Android app | The **PhoneInput** desktop app for Windows 10/11 or Linux |
 
-You need both. Get the latest version of each from [Releases](https://github.com/Dr-At0mic/Phone-Input/releases/latest).
+You need both. Get the latest version of each from [Releases](https://github.com/OuO1107/Phone-Input/releases/latest).
 
 ---
 

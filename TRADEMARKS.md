@@ -20,6 +20,6 @@ These terms apply to all of PhoneInput, as allowed by section 7 of the GPL-3.0:
 - Publishing a modified version, paid or free, in an app store, on a website or anywhere else, under the name PhoneInput or with the PhoneInput logo or icon.
 - Using the PhoneInput marks in a product name, company name, domain name or advertising.
 
-For permission, open an issue at <https://github.com/Dr-At0mic/Phone-Input/issues>.
+For permission, open an issue at <https://github.com/OuO1107/Phone-Input/issues>.
 
 Everything else in the GPL-3.0 stays the same: you may still change, share and sell the code, as long as you follow the license and these terms.

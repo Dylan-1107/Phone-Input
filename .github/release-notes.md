@@ -23,7 +23,7 @@ Use your Android phone as a microphone, speaker, mouse and keyboard for your Win
 - **Wireless setup** pairs a phone for Wireless debugging with a QR code, no cable needed (Android 11 and later). This is new and hasn't been tested on a real phone yet; you can also type the pairing code instead.
 - **Ask again** on the phone's *Screen* page undoes "Don't ask again" for a computer.
 
-Please [report any problems](https://github.com/Dr-At0mic/Phone-Input/issues). Not included yet: clipboard sync. Screen sharing doesn't work over Bluetooth.
+Please [report any problems](https://github.com/OuO1107/Phone-Input/issues). Not included yet: clipboard sync. Screen sharing doesn't work over Bluetooth.
 
 ## Downloads
 
@@ -35,7 +35,7 @@ Please [report any problems](https://github.com/Dr-At0mic/Phone-Input/issues). N
 | Linux (Fedora / openSUSE) | `phoneinput-*.x86_64.rpm` | **Beta** |
 
 - **Windows** also needs the free [VB-CABLE](https://vb-audio.com/Cable/) driver; PhoneInput offers to install it. Windows may show "Windows protected your PC" because the installer isn't signed yet: click **More info → Run anyway**.
-- **Linux (beta)** works with PipeWire (default on Ubuntu 22.10+ and Fedora) or PulseAudio. Choose **PhoneInput Microphone** as the input in other apps. It hasn't been tested on real hardware yet, so please [report issues](https://github.com/Dr-At0mic/Phone-Input/issues).
+- **Linux (beta)** works with PipeWire (default on Ubuntu 22.10+ and Fedora) or PulseAudio. Choose **PhoneInput Microphone** as the input in other apps. It hasn't been tested on real hardware yet, so please [report issues](https://github.com/OuO1107/Phone-Input/issues).
 - Allow UDP ports 5823 and 5824, and TCP port 5826 (screen sharing), through the firewall.
 
-See the [README](https://github.com/Dr-At0mic/Phone-Input#readme) for setup and connection options. Verify downloads with `SHA256SUMS.txt`.
+See the [README](https://github.com/OuO1107/Phone-Input#readme) for setup and connection options. Verify downloads with `SHA256SUMS.txt`.

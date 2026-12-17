@@ -7,6 +7,13 @@ import kotlin.test.assertTrue
 
 class ReleaseTest {
     @Test
+    fun usesRenamedRepository() {
+        assertEquals("OuO1107/Phone-Input", ReleaseFeed.REPO)
+        assertEquals("https://api.github.com/repos/OuO1107/Phone-Input/releases/latest", ReleaseFeed.LATEST_API)
+        assertEquals("https://github.com/OuO1107/Phone-Input/releases/latest", ReleaseFeed.RELEASES_PAGE)
+    }
+
+    @Test
     fun parsesVersions() {
         assertEquals(AppVersion(1, 2, 3), AppVersion.parse("v1.2.3"))
         assertEquals(AppVersion(1, 0, 0), AppVersion.parse("1.0.0"))
