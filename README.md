@@ -71,7 +71,7 @@ FreeControl updates itself from our repository's [Releases](https://github.com/O
 - Downloads go to a fixed per-user path: `%LOCALAPPDATA%\FreeControl\update` on Windows, `~/.cache/freecontrol/update` on Linux, and the app cache `updates/` directory on Android. The updater checks `SHA256SUMS.txt` before installing.
 - **Windows** runs the new MSI, whichever installer you used (approve the UAC prompt), then restarts FreeControl from the installed location.
 - **Linux** installs the new `.deb`/`.rpm` through your package manager (enter your password in the polkit prompt), then restarts FreeControl. Copies not installed from a package only get a link to the releases page.
-- **Android** asks once to let FreeControl install apps and shows Android's install confirmation. On Android 12+ later updates usually install without asking. The 1.4.23 APK was a debuggable build with self-update disabled, so it must be replaced once by installing 1.4.24 over it; 1.4.24 and later update themselves.
+- **Android** asks once to let FreeControl install apps and shows Android's install confirmation. On Android 12+ later updates usually install without asking. The 1.4.23 APK was a debuggable build with self-update disabled, so it must be replaced once by installing 1.4.25 over it; 1.4.25 and later update themselves.
 - To turn automatic checks off: Settings › Updates on Android, or **Update automatically** in the tray menu on desktop. The sidebar (desktop) and Settings (Android) can check manually.
 
 ## Build & run

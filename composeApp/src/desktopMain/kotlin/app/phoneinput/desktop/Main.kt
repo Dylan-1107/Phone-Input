@@ -51,6 +51,8 @@ import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 fun main(args: Array<String>) {
+    // 让更新下载和 VB-CABLE 下载跟随 Windows 系统代理，避免直连 GitHub 过慢。
+    System.setProperty("java.net.useSystemProxies", "true")
     val controller = DesktopController()
     if (!controller.bindPorts()) {
         JOptionPane.showMessageDialog(
