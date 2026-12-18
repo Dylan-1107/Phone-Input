@@ -21,11 +21,11 @@ import kotlin.random.Random
 /**
  * QR pairing: the desktop shows a `phoneinput://connect?…` code; scanning it connects at once.
  *
- * Uses Google's code scanner (Play services), which shows its own camera screen, so PhoneInput
+ * Uses Google's code scanner (Play services), which shows its own camera screen, so FreeControl
  * needs no camera permission.
  */
 object QrPairing {
-    private const val TAG = "PhoneInput"
+    private const val TAG = "FreeControl"
 
     fun scan(context: Context, onResult: (String) -> Unit, onError: (String) -> Unit) {
         val options = GmsBarcodeScannerOptions.Builder()

@@ -484,6 +484,6 @@ class PcScreenClient(
     }
 
     private companion object {
-        const val TAG = "PhoneInput"
+        const val TAG = "FreeControl"
     }
 }

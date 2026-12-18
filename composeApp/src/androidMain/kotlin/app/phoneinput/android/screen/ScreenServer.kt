@@ -34,7 +34,7 @@ import kotlin.system.exitProcess
  * own encoder; see [ScreenWire] for the messages.
  */
 object ScreenServer {
-    private const val TAG = "PhoneInputScreen"
+    private const val TAG = "FreeControlScreen"
 
     @JvmStatic
     fun main(args: Array<String>) {

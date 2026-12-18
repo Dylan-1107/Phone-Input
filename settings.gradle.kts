@@ -1,4 +1,4 @@
-rootProject.name = "PhoneInput"
+rootProject.name = "FreeControl"
 
 pluginManagement {
     repositories {

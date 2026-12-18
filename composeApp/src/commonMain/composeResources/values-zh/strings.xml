@@ -1,4 +1,5 @@
 <resources>
+    <string name="brand_name">随心控</string>
     <string name="common_db">%1$s dB</string>
     <string name="common_ms">%1$d 毫秒</string>
     <string name="common_percent">%1$s%</string>
@@ -62,7 +63,7 @@
 
     <string name="connect_add_computer">添加电脑</string>
     <string name="connect_address">地址</string>
-    <string name="connect_address_helper">显示在电脑端 PhoneInput 中</string>
+    <string name="connect_address_helper">显示在电脑端随心控中</string>
     <string name="connect_address_placeholder">192.168.1.24</string>
     <string name="connect_coming_soon">即将推出</string>
     <string name="connect_computer">电脑</string>
@@ -73,10 +74,10 @@
     <string name="connect_found_count">找到 %1$d 台</string>
     <string name="connect_get_computer_app">还没安装？获取电脑版</string>
     <string name="connect_lowest_lag">延迟最低，无需 Wi-Fi</string>
-    <string name="connect_microphone_permission">PhoneInput 需要麦克风权限才能进行串流。请在弹出的提示中或系统设置里允许。</string>
+    <string name="connect_microphone_permission">随心控需要麦克风权限才能进行串流。请在弹出的提示中或系统设置里允许。</string>
     <string name="connect_more_options">%1$s 的更多选项</string>
     <string name="connect_name_optional">名称（可选）</string>
-    <string name="connect_no_computers_intro">在 Windows 或 Linux 电脑上打开 PhoneInput。当手机和电脑连接到同一 Wi-Fi 时，电脑会显示在这里。</string>
+    <string name="connect_no_computers_intro">在 Windows 或 Linux 电脑上打开随心控。当手机和电脑连接到同一 Wi-Fi 时，电脑会显示在这里。</string>
     <string name="connect_on_this_wifi">当前 Wi-Fi</string>
     <string name="connect_on_wifi">已连接 Wi-Fi</string>
     <string name="connect_qr_helper">最快的方式。二维码显示在电脑端应用中。</string>
@@ -90,7 +91,7 @@
     <string name="connect_type_address">输入地址</string>
     <string name="connect_usb_step_1">开启 USB 调试：进入“设置”›“关于手机”›连续点击“版本号”7 次，然后进入“开发者选项”›开启“USB 调试”。</string>
     <string name="connect_usb_step_2">用数据线连接手机和电脑，并在出现提示时点按“允许”。</string>
-    <string name="connect_usb_step_3">让电脑端 PhoneInput 保持打开；它会自动建立有线连接。</string>
+    <string name="connect_usb_step_3">让电脑端随心控保持打开；它会自动建立有线连接。</string>
 
     <string name="connection_allow_bluetooth_access">允许访问蓝牙</string>
     <string name="connection_allowed">已允许</string>
@@ -102,17 +103,17 @@
     <string name="connection_connect_over_bluetooth">通过蓝牙连接</string>
     <string name="connection_desktop">桌面</string>
     <string name="connection_first_use_permission_note">首次使用时，鼠标和键盘需要在电脑上请求权限。</string>
-    <string name="connection_keep_phoneinput_open_step">让电脑端 PhoneInput 保持打开，然后返回这里。</string>
+    <string name="connection_keep_phoneinput_open_step">让电脑端随心控保持打开，然后返回这里。</string>
     <string name="connection_keyboard_hint">输入文字和电脑按键</string>
     <string name="connection_live_source">正在使用 · %1$s</string>
     <string name="connection_lock_pc">锁定电脑</string>
     <string name="connection_mouse_hint">触控板 · 空中鼠标 · 幻灯片</string>
     <string name="connection_muted_apps_silence">已静音 — 应用听不到声音</string>
-    <string name="connection_nearby_devices_permission">PhoneInput 需要访问附近设备，才能查看与这部手机配对的电脑。</string>
+    <string name="connection_nearby_devices_permission">随心控需要访问附近设备，才能查看与这部手机配对的电脑。</string>
     <string name="connection_needs_computer_update">需要更新电脑端应用</string>
     <string name="connection_no_bluetooth">这部手机没有蓝牙功能。</string>
     <string name="connection_not_available">不可用</string>
-    <string name="connection_not_listed_hint">没有列出？请先配对，并让电脑端 PhoneInput 保持打开。</string>
+    <string name="connection_not_listed_hint">没有列出？请先配对，并让电脑端随心控保持打开。</string>
     <string name="connection_off">已关闭</string>
     <string name="connection_ok">正常</string>
     <string name="connection_open_controls">打开控制面板</string>
@@ -162,7 +163,7 @@
     <string name="desktop_adb_missing">通过 USB 连接需要 Android 的 adb 工具，这台电脑还没安装。</string>
     <string name="desktop_bluetooth_off">蓝牙：已关闭</string>
     <string name="desktop_bluetooth_on">蓝牙：已就绪</string>
-    <string name="desktop_bt_hint">PhoneInput 会持续检测，开启蓝牙后即可连接。</string>
+    <string name="desktop_bt_hint">随心控会持续检测，开启蓝牙后即可连接。</string>
     <string name="desktop_bt_ready">已就绪，请在手机应用中选择蓝牙</string>
     <string name="desktop_buffer">缓冲</string>
     <string name="desktop_check_again">重新检查</string>
@@ -174,22 +175,22 @@
     <string name="desktop_controlling">鼠标和键盘：%1$s</string>
     <string name="desktop_controls">正在控制鼠标和键盘</string>
     <string name="desktop_driver_download">正在下载 VB-CABLE…</string>
-    <string name="desktop_driver_help">在 Windows 上，PhoneInput 使用免费的 VB-CABLE 驱动作为麦克风。安装一次后，就能在其他应用中选择手机作为麦克风。</string>
+    <string name="desktop_driver_help">在 Windows 上，随心控使用免费的 VB-CABLE 驱动作为麦克风。安装一次后，就能在其他应用中选择手机作为麦克风。</string>
     <string name="desktop_driver_hint">将下载免费的 VB-CABLE 驱动程序（VB-Audio 提供，接受自愿捐赠）并打开安装程序。Windows 会请求授权。</string>
     <string name="desktop_driver_info">关于 VB-CABLE</string>
     <string name="desktop_driver_missing">未安装 VB-CABLE</string>
     <string name="desktop_driver_prompt">请在 VB-CABLE 窗口中点击“Install Driver”，提示完成后关闭窗口。</string>
-    <string name="desktop_driver_restart">VB-CABLE 已安装。请重启电脑完成设置，然后重新打开 PhoneInput。</string>
+    <string name="desktop_driver_restart">VB-CABLE 已安装。请重启电脑完成设置，然后重新打开随心控。</string>
     <string name="desktop_enable">启用</string>
     <string name="desktop_enabling">正在启用…</string>
     <string name="desktop_forget">从最近连接中移除 %1$s</string>
     <string name="desktop_gain">增益</string>
-    <string name="desktop_input_hint">PhoneInput 需要权限才能创建虚拟鼠标和键盘（/dev/uinput）。只需授权一次。</string>
+    <string name="desktop_input_hint">随心控需要权限才能创建虚拟鼠标和键盘（/dev/uinput）。只需授权一次。</string>
     <string name="desktop_input_request">有手机请求控制键鼠和执行快捷操作</string>
     <string name="desktop_install">在手机或平板上安装并打开 Android 版应用。</string>
     <string name="desktop_install_driver">安装 VB-CABLE</string>
     <string name="desktop_install_tools">安装 Android 工具（15 MB）</string>
-    <string name="desktop_intro">PhoneInput 会将手机变成本电脑的麦克风。可以同时连接多台设备，并从列表中选择要使用的设备。</string>
+    <string name="desktop_intro">随心控会将手机变成本电脑的麦克风。可以同时连接多台设备，并从列表中选择要使用的设备。</string>
     <string name="desktop_level">电平</string>
     <string name="desktop_list">或从列表中选择</string>
     <string name="desktop_list_hint">连接同一 Wi-Fi 后，应用中会显示 %1$s。用数据线时选 USB，已配对时也可选蓝牙。</string>
@@ -203,7 +204,7 @@
     <string name="desktop_no_devices">尚未连接设备。</string>
     <string name="desktop_noise_hint">请在各自的手机上设置降噪（设置 › 降噪）。</string>
     <string name="desktop_not_network">未连接网络</string>
-    <string name="desktop_open">打开 PhoneInput</string>
+    <string name="desktop_open">打开随心控</string>
     <string name="desktop_open_screen">打开手机屏幕</string>
     <string name="desktop_output">输出</string>
     <string name="desktop_output_as">其他应用会将它识别为“%1$s”</string>
@@ -216,15 +217,15 @@
     <string name="desktop_platform_tools">将下载 Google 的平台工具（约 7 MB）。</string>
     <string name="desktop_playing">正在播放这台电脑的声音</string>
     <string name="desktop_plug_in">用数据线连接手机，并开启 USB 调试（设置 › 开发者选项）。</string>
-    <string name="desktop_qr_instructions">在手机上的 PhoneInput 中点按“扫描二维码”，然后将镜头对准此处。</string>
-    <string name="desktop_qr_label">二维码，用手机上的 PhoneInput 扫码连接</string>
-    <string name="desktop_qr_overlay_instructions">在手机或平板电脑上打开 PhoneInput，点按“扫描二维码”，然后将镜头对准此二维码。设备会立即连接到 %1$s。</string>
+    <string name="desktop_qr_instructions">在手机上的随心控中点按“扫描二维码”，然后将镜头对准此处。</string>
+    <string name="desktop_qr_label">二维码，用手机上的随心控扫码连接</string>
+    <string name="desktop_qr_overlay_instructions">在手机或平板电脑上打开随心控，点按“扫描二维码”，然后将镜头对准此二维码。设备会立即连接到 %1$s。</string>
     <string name="desktop_recent">最近连接</string>
     <string name="desktop_replug">没有响应，请重新插拔数据线</string>
     <string name="desktop_restart">重启并更新</string>
     <string name="desktop_scan_connect">扫码连接</string>
     <string name="desktop_scan_hint">在应用中点“扫描二维码”，对准此屏幕即可连接。</string>
-    <string name="desktop_scan_phoneinput">使用 PhoneInput 扫描</string>
+    <string name="desktop_scan_phoneinput">使用随心控扫描</string>
     <string name="desktop_screen_hint">在这里查看 %1$s 的屏幕，用这台电脑的鼠标和键盘操作。要使用完整控制，请连接 USB 数据线或完成无线设置。</string>
     <string name="desktop_separate_window">%1$s 的屏幕已在独立窗口中打开。</string>
     <string name="desktop_setup_usb">设置 USB</string>
@@ -244,7 +245,7 @@
     <string name="desktop_usb_one">USB：%1$d 台设备已就绪</string>
     <string name="desktop_usb_ready">已就绪，请在手机应用中选择 USB</string>
     <string name="desktop_usb_setup">USB：尚未设置</string>
-    <string name="desktop_version">PhoneInput %1$s · %2$s</string>
+    <string name="desktop_version">随心控 %1$s · %2$s</string>
     <string name="desktop_waiting">正在等待设备</string>
     <string name="desktop_wifi_qr">请将这台电脑连接到 Wi-Fi 以显示二维码。</string>
     <string name="desktop_wireless_hint">每部手机只需设置一次。完成后无需数据线，就能在这里打开并完全控制手机屏幕。</string>
@@ -275,7 +276,7 @@
     <string name="input_hold_to_move">按住以移动</string>
     <string name="input_latency">延迟</string>
     <string name="input_live">实时</string>
-    <string name="input_measure_failed">无法检测到麦克风声音。请确认 PhoneInput 有权使用麦克风，且没有其他应用正在录音。</string>
+    <string name="input_measure_failed">无法检测到麦克风声音。请确认随心控有权使用麦克风，且没有其他应用正在录音。</string>
     <string name="input_measure_intro">将手机放在通话时的位置。先安静 5 秒，再像平常一样说话 5 秒。</string>
     <string name="input_measure_result">环境音量：%1$s\n说话音量：%2$s</string>
     <string name="input_measure_room">测量环境</string>
@@ -363,7 +364,7 @@
 
     <string name="mute_db_label">−%1$d dBFS</string>
 
-    <string name="phone_adb_needed">PhoneInput 需要 Google 的 adb（约 15 MB）来连接手机。</string>
+    <string name="phone_adb_needed">随心控需要 Google 的 adb（约 15 MB）来连接手机。</string>
     <string name="phone_address_example">192.168.1.20:37099</string>
     <string name="phone_allow_on">在 %1$s 上允许</string>
     <string name="phone_allow_screen">请在手机上点按“允许”，以在此处显示屏幕。</string>
@@ -376,7 +377,7 @@
     <string name="phone_control">控制</string>
     <string name="phone_control_blocked_title">可以看到手机，但暂时无法控制</string>
     <string name="phone_control_connected">%1$s 已通过 USB 或无线调试连接，可立即进行完整控制。</string>
-    <string name="phone_control_setup">在手机上打开 PhoneInput › 屏幕并开启 PhoneInput 控制。也可以通过数据线或 Wi-Fi 设置完整控制。</string>
+    <string name="phone_control_setup">在手机上打开随心控 › 屏幕并开启随心控控制。也可以通过数据线或 Wi-Fi 设置完整控制。</string>
     <string name="phone_denied_body">手机选择了不共享屏幕。</string>
     <string name="phone_denied_title">%1$s 未允许</string>
     <string name="phone_fast">快速</string>
@@ -404,10 +405,10 @@
     <string name="phone_restore">还原</string>
     <string name="phone_rotate">旋转</string>
     <string name="phone_setup_full_control">设置完整控制</string>
-    <string name="phone_setup_intro">要显示并控制 %1$s，请在手机上开启 USB 调试或无线调试（仅需设置一次）。无需安装任何新内容：由 PhoneInput 自带应用完成操作。不开启调试时，手机仍可使用基础模式共享：在手机上打开“屏幕 › 显示到电脑”。</string>
+    <string name="phone_setup_intro">要显示并控制 %1$s，请在手机上开启 USB 调试或无线调试（仅需设置一次）。无需安装任何新内容：由随心控自带应用完成操作。不开启调试时，手机仍可使用基础模式共享：在手机上打开“屏幕 › 显示到电脑”。</string>
     <string name="phone_setup_needed">需要设置</string>
     <string name="phone_setup_phone_control">设置手机控制</string>
-    <string name="phone_sharing_title">PhoneInput 屏幕共享</string>
+    <string name="phone_sharing_title">随心控屏幕共享</string>
     <string name="phone_sharp">清晰</string>
     <string name="phone_shortcut">%1$s（%2$s）</string>
     <string name="phone_starting_phone_screen">正在启动手机屏幕…</string>
@@ -417,7 +418,7 @@
     <string name="phone_stop">停止</string>
     <string name="phone_stopped">已停止</string>
     <string name="phone_tap_allow">请在手机上点按“允许”</string>
-    <string name="phone_title">%1$s — PhoneInput</string>
+    <string name="phone_title">%1$s — 随心控</string>
     <string name="phone_try_again">重试</string>
     <string name="phone_type_code">改用配对码</string>
     <string name="phone_usb_cable">使用 USB 数据线</string>
@@ -430,7 +431,7 @@
     <string name="phone_wifi_steps_code">1. 将手机和此电脑连接到同一 Wi-Fi 网络。\n2. 在手机上打开“开发者选项 › 无线调试”，然后点按其名称进入设置。\n3. 点按“使用配对码配对设备”，并输入显示的地址和代码。</string>
     <string name="phone_wifi_steps_qr">1. 将手机和此电脑连接到同一 Wi-Fi 网络。\n2. 在手机上打开“开发者选项 › 无线调试”，然后点按其名称进入设置。\n3. 点按“使用二维码配对设备”，并扫描此二维码。</string>
 
-    <string name="screen_accessibility_control_instructions">无需开启调试，也可以通过“无障碍 › PhoneInput 控制”让电脑点按和输入文字。</string>
+    <string name="screen_accessibility_control_instructions">无需开启调试，也可以通过“无障碍 › 随心控控制”让电脑点按和输入文字。</string>
     <string name="screen_allow_control">允许操作</string>
     <string name="screen_allowed_without_asking">已允许，无需再次询问</string>
     <string name="screen_always_basic_mode">始终使用基础模式</string>
@@ -439,7 +440,7 @@
     <string name="screen_basic_computer_tap">基础模式：电脑可以点按、滑动和输入文字。Android 每次都会询问是否允许录制屏幕。</string>
     <string name="screen_basic_mode">基础模式</string>
     <string name="screen_basic_view_debugging">基础模式：目前只能查看。如需操作，请在下方启用 USB 调试或无线调试。</string>
-    <string name="screen_basic_view_phoneinput">基础模式：目前只能查看。启用下方的 PhoneInput 控制后即可操作。Android 每次都会询问是否允许录制屏幕。</string>
+    <string name="screen_basic_view_phoneinput">基础模式：目前只能查看。启用下方的随心控控制后即可操作。Android 每次都会询问是否允许录制屏幕。</string>
     <string name="screen_bluetooth_warning">屏幕共享需要 Wi-Fi 或 USB 线缆。蓝牙速度太慢，不适合传输视频。</string>
     <string name="screen_build_number_steps">设置 › 关于手机 › 连点版本号 7 次。</string>
     <string name="screen_can_control">可以操作</string>
@@ -458,11 +459,11 @@
     <string name="screen_mouse_keyboard_tap_type">电脑的鼠标和键盘可在此点按和输入文字</string>
     <string name="screen_open">打开</string>
     <string name="screen_phone_sound_computer">在电脑上播放手机声音</string>
-    <string name="screen_phoneinput_control">PhoneInput 控制</string>
+    <string name="screen_phoneinput_control">随心控控制</string>
     <string name="screen_playing_computer_speakers">正在通过电脑扬声器播放</string>
-    <string name="screen_record_screen_enable_control">Android 会询问是否允许录制屏幕。如需在不开启 USB 调试的情况下让电脑点按和输入，请启用 PhoneInput 控制（屏幕页面）。</string>
+    <string name="screen_record_screen_enable_control">Android 会询问是否允许录制屏幕。如需在不开启 USB 调试的情况下让电脑点按和输入，请启用随心控控制（屏幕页面）。</string>
     <string name="screen_record_screen_next">Android 接下来会询问是否允许录制屏幕。</string>
-    <string name="screen_restricted_settings_instructions">在应用信息页面点按右上角的 ⋮，再选择“允许受限设置”，然后开启 PhoneInput 控制。</string>
+    <string name="screen_restricted_settings_instructions">在应用信息页面点按右上角的 ⋮，再选择“允许受限设置”，然后开启随心控控制。</string>
     <string name="screen_screen_notifications_visible">此屏幕上的所有内容都会显示在电脑上，包括通知。</string>
     <string name="screen_screen_shared">正在共享屏幕</string>
     <string name="screen_screen_sharing_stopped">屏幕共享已停止：%1$s</string>
@@ -477,7 +478,7 @@
     <string name="screen_stop_sharing">停止共享</string>
     <string name="screen_switch_greyed_out">开关显示为灰色？</string>
     <string name="screen_this_computer">这台电脑</string>
-    <string name="screen_turn_on_phoneinput_control">开启 PhoneInput 控制</string>
+    <string name="screen_turn_on_phoneinput_control">开启随心控控制</string>
     <string name="screen_usb_cable">USB 线缆</string>
     <string name="screen_usb_computer">通过 USB 线缆连接的电脑</string>
     <string name="screen_usb_debugging">USB 调试（线缆）</string>
@@ -497,13 +498,13 @@
     <string name="float_title">悬浮麦克风</string>
     <string name="float_summary">只在按住悬浮麦克风时收音，同时替你按住电脑上的 Ctrl + Win。</string>
     <string name="float_usage">切到桌面或其他应用，按住悬浮球说话，松手即停。拖到屏幕边缘会自动收起，按住半球也能说话，向内拖可展开。</string>
-    <string name="float_guide">开启后会关闭常开麦克风。请允许 PhoneInput「显示在其他应用上层」，并在电脑上允许鼠标和键盘控制，以便发送 Ctrl + Win。</string>
+    <string name="float_guide">开启后会关闭常开麦克风。请允许随心控「显示在其他应用上层」，并在电脑上允许鼠标和键盘控制，以便发送 Ctrl + Win。</string>
     <string name="float_enable">开启</string>
     <string name="float_permissions">悬浮窗与后台权限</string>
-    <string name="float_background">如果悬浮窗消失，请将 PhoneInput 加入电池优化白名单，并允许后台运行。\n\n小米手机请开启「后台自启动」和「后台弹出界面」，将「省电策略」设为「无限制」。</string>
+    <string name="float_background">如果悬浮窗消失，请将随心控加入电池优化白名单，并允许后台运行。\n\n小米手机请开启「后台自启动」和「后台弹出界面」，将「省电策略」设为「无限制」。</string>
     <string name="float_battery">电池优化</string>
     <string name="float_app_info">应用详情</string>
-    <string name="settings_audio_note">降噪由 PhoneInput 在应用内处理，因此适用于所有手机。回声消除和自动增益使用手机自带的音效处理，部分手机可能不支持。</string>
+    <string name="settings_audio_note">降噪由随心控在应用内处理，因此适用于所有手机。回声消除和自动增益使用手机自带的音效处理，部分手机可能不支持。</string>
     <string name="settings_auto_update_summary">应用启动时检查，并通过 Wi-Fi 下载</string>
     <string name="settings_automatic_gain">自动增益</string>
     <string name="settings_click_haptics">点击和滚动时振动</string>
@@ -527,8 +528,8 @@
     <string name="settings_google_play_updates">通过 Google Play 获取更新</string>
     <string name="settings_guide_allowing">允许控制</string>
     <string name="settings_guide_allowing_1">请在电脑上允许控制，即可使用鼠标、键盘和快捷操作，包括执行命令。</string>
-    <string name="settings_guide_allowing_2">电脑会记住你的选择。你可以随时在电脑上的 PhoneInput 窗口中停止控制。</string>
-    <string name="settings_guide_allowing_3">Linux：点击一次“启用”并输入密码，以便 PhoneInput 创建虚拟鼠标和键盘。</string>
+    <string name="settings_guide_allowing_2">电脑会记住你的选择。你可以随时在电脑上的随心控窗口中停止控制。</string>
+    <string name="settings_guide_allowing_3">Linux：点击一次“启用”并输入密码，以便随心控创建虚拟鼠标和键盘。</string>
     <string name="settings_guide_connecting">连接</string>
     <string name="settings_guide_connecting_1">Wi-Fi：手机和电脑连接同一网络后，电脑会显示在列表中，点按即可。</string>
     <string name="settings_guide_connecting_2">列表中没有？点按“扫描二维码”并扫描电脑上显示的二维码，或选择“输入地址”。</string>
@@ -536,7 +537,7 @@
     <string name="settings_guide_connecting_4">蓝牙：先在系统设置中将手机与电脑配对，再在“蓝牙”下选择电脑。</string>
     <string name="settings_guide_connecting_5">还是连不上？请在电脑防火墙中允许 UDP 端口 5823 和 5824。</string>
     <string name="settings_guide_good_to_know">提示</string>
-    <string name="settings_guide_good_to_know_1">“请在电脑上更新 PhoneInput”：电脑端应用版本较旧，请安装最新版。</string>
+    <string name="settings_guide_good_to_know_1">“请在电脑上更新随心控”：电脑端应用版本较旧，请安装最新版。</string>
     <string name="settings_guide_good_to_know_2">Windows 不允许应用控制以管理员身份打开的窗口或登录界面。</string>
     <string name="settings_guide_good_to_know_3">Linux 使用美式键盘布局输入文字；布局中没有对应按键的字符会被跳过。</string>
     <string name="settings_guide_good_to_know_4">手机连接 5 GHz Wi-Fi 或使用 USB，可获得更流畅的指针操作。</string>
@@ -545,7 +546,7 @@
     <string name="settings_guide_keyboard_3">Ctrl、Alt、Win 和 Shift 会保持按下，等待下一个按键：点按 Ctrl，再输入 c 即为 Ctrl+C。</string>
     <string name="settings_guide_keyboard_4">可在“快捷操作”中一键使用复制、粘贴、撤销、切换应用、锁定和音量控制。</string>
     <string name="settings_guide_mic_1">在“概览”中开启或关闭麦克风；麦克风页面的大按钮可将其静音。</string>
-    <string name="settings_guide_mic_2">在 Zoom、Discord、OBS… 中，Windows 选择“CABLE Output (VB-Audio Virtual Cable)”，Linux 选择“PhoneInput Microphone”。</string>
+    <string name="settings_guide_mic_2">在 Zoom、Discord、OBS… 中，Windows 选择“CABLE Output (VB-Audio Virtual Cable)”，Linux 选择“FreeControl Microphone”。</string>
     <string name="settings_guide_mic_3">在“设置”中切换手机麦克风或调整降噪。</string>
     <string name="settings_guide_mouse_1">触控板：单指移动指针，点按即可点击。</string>
     <string name="settings_guide_mouse_2">双指滚动。双指点按：右键。三指点按：中键。</string>
@@ -557,9 +558,9 @@
     <string name="settings_guide_speaker_1">开启扬声器，即可通过手机听到电脑声音。</string>
     <string name="settings_guide_speaker_2">同时使用麦克风？请使用耳机，或在“设置”中开启回声消除。</string>
     <string name="settings_guide_started">开始使用</string>
-    <string name="settings_guide_started_1">从 %1$s 下载并在电脑上安装 PhoneInput（Windows 10/11，或 Linux .deb/.rpm）。</string>
+    <string name="settings_guide_started_1">从 %1$s 下载并在电脑上安装随心控（Windows 10/11，或 Linux .deb/.rpm）。</string>
     <string name="settings_guide_started_2">在电脑和手机上打开应用。</string>
-    <string name="settings_guide_started_3">Windows：PhoneInput 会提示安装麦克风所需的免费 VB-CABLE 驱动。请确认安装。</string>
+    <string name="settings_guide_started_3">Windows：随心控会提示安装麦克风所需的免费 VB-CABLE 驱动。请确认安装。</string>
     <string name="settings_guide_summary">连接、麦克风、扬声器、鼠标和键盘</string>
     <string name="settings_help">帮助</string>
     <string name="settings_keep_screen_on">保持屏幕常亮</string>
@@ -591,7 +592,7 @@
     <string name="settings_ns_strong">强力</string>
     <string name="settings_ns_strong_desc">去除风扇声和背景噪声，适合通话</string>
     <string name="settings_ns_value">%1$s：%2$s</string>
-    <string name="settings_old_control_body">该电脑上的 PhoneInput 未响应鼠标和键盘请求，版本过旧。</string>
+    <string name="settings_old_control_body">该电脑上的随心控未响应鼠标和键盘请求，版本过旧。</string>
     <string name="settings_open_page">打开网页</string>
     <string name="settings_pending_body">请在 %1$s 上点击“允许”，让这部手机使用其鼠标和键盘。</string>
     <string name="settings_play_pause">播放/暂停</string>
@@ -609,9 +610,9 @@
     <string name="settings_show_desktop">显示桌面</string>
     <string name="settings_step_allow_body">首次使用鼠标和键盘时，请在电脑上点击“允许”。Linux 上请点击一次“启用”并输入密码。</string>
     <string name="settings_step_allow_title">在电脑上允许控制</string>
-    <string name="settings_step_connect_body">在手机和电脑上都打开 PhoneInput。从列表中选择电脑（需连接同一 Wi-Fi），扫描电脑上的二维码，或使用 USB 或蓝牙。</string>
+    <string name="settings_step_connect_body">在手机和电脑上都打开随心控。从列表中选择电脑（需连接同一 Wi-Fi），扫描电脑上的二维码，或使用 USB 或蓝牙。</string>
     <string name="settings_step_install_body">免费支持 Windows 10/11 和 Linux。手机应用需要电脑端应用才能工作。</string>
-    <string name="settings_step_install_title">在电脑上安装 PhoneInput</string>
+    <string name="settings_step_install_title">在电脑上安装随心控</string>
     <string name="settings_streaming">串流时</string>
     <string name="settings_tap_summary">点按：左键 · 双指点按：右键</string>
     <string name="settings_tap_to_click">点按以点击</string>
@@ -619,11 +620,11 @@
     <string name="settings_ui_haptics_summary">静音、开关、模式、滑块边界、连接和断开时振动</string>
     <string name="settings_unavailable_body">%1$s 目前无法接收鼠标和键盘输入。</string>
     <string name="settings_undo">撤销</string>
-    <string name="settings_unsupported_body">该电脑上的 PhoneInput 版本过旧，无法使用鼠标和键盘。</string>
-    <string name="settings_update_host">请在 %1$s 上更新 PhoneInput</string>
+    <string name="settings_unsupported_body">该电脑上的随心控版本过旧，无法使用鼠标和键盘。</string>
+    <string name="settings_update_host">请在 %1$s 上更新随心控</string>
     <string name="settings_updates">更新</string>
     <string name="settings_user_guide">使用指南</string>
-    <string name="settings_version">PhoneInput %1$s</string>
+    <string name="settings_version">随心控 %1$s</string>
     <string name="settings_volume_down">音量 −</string>
     <string name="settings_volume_up">音量 +</string>
     <string name="settings_waiting_for_host">正在等待 %1$s</string>
@@ -645,18 +646,18 @@
     <string name="sharing_show">显示</string>
     <string name="sharing_view_hint">关闭后只能查看</string>
 
-    <string name="tray_controlling">PhoneInput：%1$s（使用中，正在控制鼠标）</string>
-    <string name="tray_live">PhoneInput：%1$s（使用中）</string>
-    <string name="tray_muted">PhoneInput：%1$s（已静音）</string>
+    <string name="tray_controlling">随心控：%1$s（使用中，正在控制鼠标）</string>
+    <string name="tray_live">随心控：%1$s（使用中）</string>
+    <string name="tray_muted">随心控：%1$s（已静音）</string>
     <string name="tray_quit">退出</string>
-    <string name="tray_running">PhoneInput 已在运行，请查看系统托盘中的图标。\n\n如果没有图标，可能有其他程序占用了 5823–5825 端口。</string>
+    <string name="tray_running">随心控已在运行，请查看系统托盘中的图标。\n\n如果没有图标，可能有其他程序占用了 5823–5825 端口。</string>
     <string name="tray_show">打开主窗口</string>
     <string name="tray_start">开机自启</string>
     <string name="tray_start_failed">未能更改开机自启设置，请重试。</string>
     <string name="tray_start_settings">打开 Windows 启动设置…</string>
     <string name="tray_stop_control">停止让 %1$s 控制鼠标</string>
     <string name="tray_stop_share">停止向 %1$s 共享屏幕</string>
-    <string name="tray_waiting">PhoneInput：等待设备连接</string>
+    <string name="tray_waiting">随心控：等待设备连接</string>
 
     <string name="update_check">点击检查更新</string>
     <string name="update_checking">正在检查…</string>
@@ -669,19 +670,19 @@
     <string name="update_open_releases">打开发布页面</string>
     <string name="update_ready_summary">版本 %1$s 已准备安装</string>
     <string name="update_up_to_date">已是最新版本</string>
-    <string name="update_available">PhoneInput %1$s 可用</string>
-    <string name="update_download_body">立即下载；安装需要一些时间，并会重启 PhoneInput。</string>
-    <string name="update_downloading">正在下载 PhoneInput %1$s</string>
-    <string name="update_installing">正在安装 PhoneInput %1$s</string>
+    <string name="update_available">随心控 %1$s 可用</string>
+    <string name="update_download_body">立即下载；安装需要一些时间，并会重启随心控。</string>
+    <string name="update_downloading">正在下载随心控 %1$s</string>
+    <string name="update_installing">正在安装随心控 %1$s</string>
     <string name="update_installing_body">确认安装程序提示以继续。</string>
     <string name="update_page_body">请从发布页面下载。</string>
-    <string name="update_ready">PhoneInput %1$s 已准备就绪</string>
-    <string name="update_ready_body">立即安装。PhoneInput 重启期间串流会停止。</string>
+    <string name="update_ready">随心控 %1$s 已准备就绪</string>
+    <string name="update_ready_body">立即安装。随心控重启期间串流会停止。</string>
     <string name="update_starting">正在开始…</string>
     <string name="update_version_available">版本 %1$s 可用</string>
 
     <string name="viewer_allow_on_computer">请在电脑上允许</string>
-    <string name="viewer_approval_explanation">电脑上的 PhoneInput 正在询问是否允许这部手机查看屏幕。只有电脑显示以下验证码时才允许：</string>
+    <string name="viewer_approval_explanation">电脑上的随心控正在询问是否允许这部手机查看屏幕。只有电脑显示以下验证码时才允许：</string>
     <string name="viewer_close_scroll_wheel">关闭滚轮</string>
     <string name="viewer_computer_sound_off">关闭电脑声音</string>
     <string name="viewer_computer_sound_on">打开电脑声音</string>

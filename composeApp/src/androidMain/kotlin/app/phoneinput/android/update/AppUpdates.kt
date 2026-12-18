@@ -33,11 +33,11 @@ import java.io.File
 /**
  * Updates from the GitHub releases: checks when the app opens (at most every few hours),
  * downloads the APK in the background on unmetered networks, and installs it with
- * [PackageInstaller]. Android shows its own confirmation the first time; once PhoneInput has
+ * [PackageInstaller]. Android shows its own confirmation the first time; once FreeControl has
  * installed itself, Android 12+ lets later updates go through without asking.
  */
 object AppUpdates {
-    private const val TAG = "PhoneInput"
+    private const val TAG = "FreeControl"
 
     private var updater: Updater? = null
     private val disabled = MutableStateFlow<UpdateState>(UpdateState.Disabled)
@@ -59,7 +59,7 @@ object AppUpdates {
             currentVersion = if (debuggable) null else AppVersion.parse(info.versionName),
             downloadDir = File(app.cacheDir, "updates"),
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-            pickAsset = { release -> release.asset("PhoneInput-${release.version}.apk") },
+            pickAsset = { release -> release.androidApk() },
             install = { file, release -> installApk(app, file, release) },
             log = { message, error -> if (error == null) Log.i(TAG, message) else Log.w(TAG, message, error) },
         )
@@ -103,7 +103,7 @@ object AppUpdates {
         }
         val id = installer.createSession(params)
         installer.openSession(id).use { session ->
-            session.openWrite("PhoneInput-${release.version}.apk", 0, file.length()).use { out ->
+            session.openWrite(file.name, 0, file.length()).use { out ->
                 file.inputStream().use { it.copyTo(out) }
                 session.fsync(out)
             }

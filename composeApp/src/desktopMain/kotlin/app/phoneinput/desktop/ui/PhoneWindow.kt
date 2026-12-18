@@ -45,7 +45,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -99,6 +98,7 @@ import java.awt.datatransfer.DataFlavor
 import kotlin.math.min
 import kotlin.math.roundToInt
 import app.phoneinput.generated.resources.*
+import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 /** The phone window: a connected phone's screen on this computer, with its buttons. */
@@ -108,7 +108,7 @@ fun ApplicationScope.PhoneWindow(ui: ScreenUi, state: DesktopState, controller: 
     Window(
         onCloseRequest = controller::closeScreen,
         title = stringResource(Res.string.phone_title, ui.phoneName),
-        icon = rememberVectorPainter(PmIcons.AppMark),
+        icon = painterResource(Res.drawable.app_icon),
         state = windowState,
         undecorated = true,
     ) {

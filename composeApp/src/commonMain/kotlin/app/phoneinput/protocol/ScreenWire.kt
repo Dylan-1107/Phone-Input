@@ -131,7 +131,7 @@ sealed class ServerMsg {
     data class State(val control: Boolean, val paused: Boolean) : ServerMsg()
     data class Pong(val sequence: Int) : ServerMsg()
 
-    /** Basic mode: the phone can be controlled (its "PhoneInput control" service is on). */
+    /** Basic mode: the phone can be controlled (its "FreeControl control" service is on). */
     data class ControlReady(val ready: Boolean) : ServerMsg()
 
     /** 只有需要人工核对时，手机才显示当前连接的验证码。 */

@@ -36,7 +36,7 @@ class BluetoothUnavailableException(message: String) : IOException(message)
 object Rfcomm {
     fun supported(os: HostOs): Boolean = os == HostOs.Windows || os == HostOs.Linux
 
-    /** Opens an RFCOMM server for PhoneInput (advertised over SDP where the OS allows it). */
+    /** Opens an RFCOMM server for FreeControl (advertised over SDP where the OS allows it). */
     fun listen(os: HostOs, serviceName: String): RfcommServer = when (os) {
         HostOs.Windows -> WindowsRfcomm.listen(serviceName)
         HostOs.Linux -> LinuxRfcomm.listen()

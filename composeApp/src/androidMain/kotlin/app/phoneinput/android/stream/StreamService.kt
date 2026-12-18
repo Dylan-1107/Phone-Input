@@ -26,6 +26,7 @@ import app.phoneinput.R
 import app.phoneinput.android.AppSettings
 import app.phoneinput.android.Host
 import app.phoneinput.android.MainActivity
+import app.phoneinput.android.NetworkIdentity
 import app.phoneinput.android.Transport
 import app.phoneinput.android.observeFirstConnection
 import app.phoneinput.android.ui.Buzzer
@@ -91,7 +92,9 @@ class StreamService : Service() {
                     launch {
                         observeFirstConnection(
                             StreamController.state, start,
-                            onConnected = settings::rememberConnectedHost,
+                            onConnected = { host ->
+                                settings.rememberConnectedHost(host, NetworkIdentity.current(this@StreamService).key)
+                            },
                             onTimeout = { shutdown(error = null, deviceNotFound = true) },
                         )
                     }
@@ -130,7 +133,7 @@ class StreamService : Service() {
         val wifi = applicationContext.getSystemService(WifiManager::class.java) ?: return
         @Suppress("DEPRECATION")
         val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else WifiManager.WIFI_MODE_FULL_HIGH_PERF
-        wifiLock = runCatching { wifi.createWifiLock(mode, "PhoneInput").apply { setReferenceCounted(false); acquire() } }.getOrNull()
+        wifiLock = runCatching { wifi.createWifiLock(mode, "FreeControl").apply { setReferenceCounted(false); acquire() } }.getOrNull()
     }
 
     private fun releaseWifiLock() {
@@ -257,7 +260,7 @@ class StreamService : Service() {
         val mgr = getSystemService(android.media.projection.MediaProjectionManager::class.java)
         val p = runCatching { mgr.getMediaProjection(code, data) }.getOrNull()
         if (p == null) {
-            android.util.Log.w("PhoneInput", "Screen recording consent didn't give a projection")
+            android.util.Log.w("FreeControl", "Screen recording consent didn't give a projection")
             when (purpose) {
                 ProjectionPurpose.Screen -> ScreenChannel.cancelBasic()
                 ProjectionPurpose.Sound -> StreamController.phoneSoundFailed(getString(R.string.native_sound_permission_error))
@@ -333,7 +336,7 @@ class StreamService : Service() {
         runCatching { sound.start() }
             .onSuccess { phoneSound = sound }
             .onFailure {
-                android.util.Log.w("PhoneInput", "Phone sound failed", it)
+                android.util.Log.w("FreeControl", "Phone sound failed", it)
                 sound.close()
                 releaseProjectionIfIdle()
                 StreamController.phoneSoundFailed(getString(R.string.native_sound_record_error, it.message ?: getString(R.string.native_android_refused)))

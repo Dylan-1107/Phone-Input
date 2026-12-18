@@ -213,6 +213,7 @@ class AppSettings private constructor(context: Context) {
 
     /** Computers the user connected to before, most recently used first. Editable and removable. */
     val savedHosts: StateFlow<List<Host>> = _savedHosts.asStateFlow()
+    private var networkLastHosts: Map<String, String> = readNetworkLastHosts()
 
     fun setMicSource(source: MicSource) {
         _micSource.value = source
@@ -227,8 +228,11 @@ class AppSettings private constructor(context: Context) {
     internal val lastConnectedHost: Host?
         get() = lastSuccessfulHost(prefs.getString(KEY_CONNECTED, null), prefs.getString(KEY_BT_NAME, null), _savedHosts.value)
 
+    /** 当前网络上次成功连接的电脑 key；没有记录时返回 null。 */
+    internal fun preferredHostForNetwork(networkKey: String?): String? = networkKey?.let { networkLastHosts[it] }
+
     /** 首次收到电脑的肯定回应时才记录。USB 和蓝牙不混入 Wi-Fi 列表。 */
-    internal fun rememberConnectedHost(host: Host) {
+    internal fun rememberConnectedHost(host: Host, networkKey: String? = null) {
         if (!onboarded.value) onboarded.set(true)
         val editor = prefs.edit().putString(KEY_CONNECTED, host.key)
             .putString(KEY_BT_NAME, host.name.takeIf { host.transport == Transport.Bluetooth })
@@ -239,6 +243,7 @@ class AppSettings private constructor(context: Context) {
         val existing = _savedHosts.value.firstOrNull { it.key == host.key }
         val saved = if (existing != null && existing.customName) host.copy(name = existing.name, customName = true) else host
         writeSavedHosts(listOf(saved) + _savedHosts.value.filter { it.key != host.key }, editor)
+        if (networkKey != null) rememberNetworkHost(networkKey, host.key)
     }
 
     /** Replaces [old] with [updated] (rename and/or new address), keeping its position. */
@@ -246,9 +251,32 @@ class AppSettings private constructor(context: Context) {
         val list = _savedHosts.value.filter { it.key == old.key || it.key != updated.key }
         val replacement = if (old.key == updated.key) updated.copy(officeRelay = old.officeRelay) else updated
         writeSavedHosts(list.map { if (it.key == old.key) replacement else it })
+        if (old.key != replacement.key) updateNetworkHosts { if (it == old.key) replacement.key else it }
     }
 
-    fun removeHost(host: Host) = writeSavedHosts(_savedHosts.value.filter { it.key != host.key })
+    fun removeHost(host: Host) {
+        writeSavedHosts(_savedHosts.value.filter { it.key != host.key })
+        updateNetworkHosts { if (it == host.key) null else it }
+    }
+
+    private fun rememberNetworkHost(networkKey: String, hostKey: String) {
+        val updated = networkLastHosts.toMutableMap()
+        updated[networkKey] = hostKey
+        networkLastHosts = updated
+        prefs.edit().putString(KEY_NETWORK_HOSTS, JSONObject(updated).toString()).apply()
+    }
+
+    private fun updateNetworkHosts(transform: (String) -> String?) {
+        val updated = buildMap {
+            for ((network, host) in networkLastHosts) {
+                val replacement = transform(host)
+                if (replacement != null) put(network, replacement)
+            }
+        }
+        if (updated == networkLastHosts) return
+        networkLastHosts = updated
+        prefs.edit().putString(KEY_NETWORK_HOSTS, JSONObject(updated).toString()).apply()
+    }
 
     private fun writeSavedHosts(list: List<Host>, success: SharedPreferences.Editor? = null) {
         val trimmed = list.take(MAX_SAVED)
@@ -302,11 +330,27 @@ class AppSettings private constructor(context: Context) {
         )
     }
 
+    private fun readNetworkLastHosts(): Map<String, String> {
+        val raw = prefs.getString(KEY_NETWORK_HOSTS, null) ?: return emptyMap()
+        return runCatching {
+            val obj = JSONObject(raw)
+            buildMap {
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val value = obj.optString(key)
+                    if (value.isNotBlank()) put(key, value)
+                }
+            }
+        }.getOrDefault(emptyMap())
+    }
+
     companion object {
         private const val KEY_SCREEN_TRUSTED = "screenTrusted"
         private const val KEY_MIC = "micSource"
         private const val KEY_NS = "noiseSuppressionLevel"
         private const val KEY_HOSTS = "savedHosts"
+        private const val KEY_NETWORK_HOSTS = "networkLastHosts"
         private const val KEY_CONNECTED = "lastSuccessfulHost"
         private const val KEY_BT_NAME = "lastSuccessfulBluetoothName"
         private const val MAX_SAVED = 12

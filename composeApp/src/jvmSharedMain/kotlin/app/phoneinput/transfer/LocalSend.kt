@@ -11,7 +11,7 @@ import java.security.KeyPair
 import java.util.Base64
 import java.util.UUID
 
-// LocalSend v2 Upload API。HTTP 运行在 PhoneInput 的加密隧道内，一次只发送一个附件。
+// LocalSend v2 Upload API。HTTP 运行在 FreeControl 的加密隧道内，一次只发送一个附件。
 internal const val API = "/api/localsend/v2"
 internal const val PREPARE = "$API/prepare-upload"
 internal const val MAX_METADATA = 65536

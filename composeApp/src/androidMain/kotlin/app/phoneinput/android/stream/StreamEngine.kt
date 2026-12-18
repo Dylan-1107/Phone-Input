@@ -616,7 +616,7 @@ class StreamEngine(
     }
 
     private companion object {
-        const val TAG = "PhoneInput"
+        const val TAG = "FreeControl"
         const val FIRST_CONNECT_TIMEOUT_MS = 8_000L
         const val MAX_OPUS_BYTES = 1_000
 

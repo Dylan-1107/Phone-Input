@@ -8,9 +8,12 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -68,14 +71,23 @@ import app.phoneinput.android.ui.pmHapticSink
 import app.phoneinput.ui.components.LocalPmHaptics
 import androidx.compose.runtime.CompositionLocalProvider
 import app.phoneinput.android.update.AppUpdates
+import app.phoneinput.protocol.Codec
 import app.phoneinput.ui.theme.PhoneInputTheme
 import app.phoneinput.ui.theme.PmColors
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 /** 每次打开只消费一次，主动断开回到连接页时不重复发起。 */
 private class LaunchRequest(val link: String?)
 
 class MainActivity : ComponentActivity() {
     private val pendingLaunch = MutableStateFlow<LaunchRequest?>(null)
+    private val networkEvents = MutableStateFlow(0L)
+    private var defaultNetworkCallback: ConnectivityManager.NetworkCallback? = null
+    private var lanNetworkCallback: ConnectivityManager.NetworkCallback? = null
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -105,6 +117,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         StreamController.uiVisible.value = true
+        networkEvents.update { it + 1 }
     }
 
     override fun onStop() {
@@ -126,6 +139,7 @@ class MainActivity : ComponentActivity() {
         hideNavigationBar()
         val settings = AppSettings.get(this)
         AppUpdates.init(this)
+        registerNetworkCallbacks()
         Buzzer.init(applicationContext)
         if (savedInstanceState == null) {
             pendingLaunch.value = LaunchRequest(intent?.dataString)
@@ -136,10 +150,38 @@ class MainActivity : ComponentActivity() {
             PhoneInputTheme {
                 val uiHaptics by settings.uiHaptics.state.collectAsState()
                 CompositionLocalProvider(LocalPmHaptics provides if (uiHaptics) pmHapticSink else null) {
-                    AndroidRoot(settings, pendingLaunch)
+                    AndroidRoot(settings, pendingLaunch, networkEvents)
                 }
             }
         }
+    }
+
+    override fun onDestroy() {
+        val cm = getSystemService(ConnectivityManager::class.java)
+        defaultNetworkCallback?.let { runCatching { cm?.unregisterNetworkCallback(it) } }
+        lanNetworkCallback?.let { runCatching { cm?.unregisterNetworkCallback(it) } }
+        defaultNetworkCallback = null
+        lanNetworkCallback = null
+        super.onDestroy()
+    }
+
+    private fun registerNetworkCallbacks() {
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return
+        fun bump() = networkEvents.update { it + 1 }
+        val default = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) = bump()
+            override fun onLost(network: Network) = bump()
+        }
+        runCatching { cm.registerDefaultNetworkCallback(default) }.onSuccess { defaultNetworkCallback = default }
+        val request = NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
+            .build()
+        val lan = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) = bump()
+            override fun onLost(network: Network) = bump()
+        }
+        runCatching { cm.registerNetworkCallback(request, lan) }.onSuccess { lanNetworkCallback = lan }
     }
 }
 
@@ -161,9 +203,15 @@ private enum class Screen(val dest: Dest?) {
 private fun Dest.screen(): Screen = Screen.entries.first { it.dest == this }
 
 @Composable
-private fun AndroidRoot(settings: AppSettings, pendingLaunch: MutableStateFlow<LaunchRequest?>) {
+private fun AndroidRoot(
+    settings: AppSettings,
+    pendingLaunch: MutableStateFlow<LaunchRequest?>,
+    networkEvents: MutableStateFlow<Long>,
+) {
     val context = LocalContext.current
     val stream by StreamController.state.collectAsState()
+    val networkEvent by networkEvents.collectAsState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     StreamFeel(stream, LocalPmHaptics.current != null)
     ProjectionConsent(stream)
     var screen by rememberSaveable { mutableStateOf(
@@ -180,6 +228,10 @@ private fun AndroidRoot(settings: AppSettings, pendingLaunch: MutableStateFlow<L
     var pendingHost by remember { mutableStateOf<Host?>(null) }
     var switchingTo by rememberSaveable { mutableStateOf<String?>(null) }
     var permissionDenied by rememberSaveable { mutableStateOf(false) }
+    var autoJob by remember { mutableStateOf<Job?>(null) }
+    var lastAutoNetwork by remember { mutableStateOf<String?>(null) }
+    var lastAutoAttemptAt by remember { mutableStateOf(0L) }
+    var connectedNetwork by remember { mutableStateOf<String?>(null) }
     val request by pendingLaunch.collectAsState()
 
     val permissions = buildList {
@@ -193,23 +245,32 @@ private fun AndroidRoot(settings: AppSettings, pendingLaunch: MutableStateFlow<L
         if (host != null && !StreamController.isStreaming && pendingLaunch.value?.link == null) {
             permissionDenied = result[Manifest.permission.RECORD_AUDIO] != true
             if (!permissionDenied) {
+                connectedNetwork = null
                 startSession(context, settings, host)
                 screen = Screen.Connecting
             }
         }
     }
 
+    fun cancelAutoProbe() {
+        autoJob?.cancel()
+        autoJob = null
+    }
+
     fun connect(host: Host, automatic: Boolean = false) {
+        if (!automatic) cancelAutoProbe()
         if (StreamController.isStreaming || pendingHost != null) return
         pendingLaunch.value = null
         StreamController.clearError()
         permissionDenied = false
-        if (automatic && !canReachTransport(context, host)) {
+        if (automatic && host.transport != Transport.WiFi && !canReachTransport(context, host)) {
             StreamController.finished(error = null, deviceNotFound = true)
             return
         }
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (granted) {
+            lastAutoNetwork = NetworkIdentity.current(context).key ?: ""
+            connectedNetwork = if (automatic) NetworkIdentity.current(context).key else null
             startSession(context, settings, host, automatic)
             screen = Screen.Connecting
         } else if (automatic) {
@@ -221,8 +282,51 @@ private fun AndroidRoot(settings: AppSettings, pendingLaunch: MutableStateFlow<L
         }
     }
 
+    fun autoConnect(forceStop: Boolean = false) {
+        if (!settings.onboarded.value || pendingHost != null) return
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            permissionDenied = true
+            return
+        }
+        if (autoJob?.isActive == true) {
+            if (!forceStop) return
+            autoJob?.cancel()
+        }
+        val now = System.currentTimeMillis()
+        if (!forceStop && now - lastAutoAttemptAt < 600L) return
+        lastAutoAttemptAt = now
+        pendingLaunch.value = null
+        StreamController.clearError()
+        permissionDenied = false
+        lastAutoNetwork = NetworkIdentity.current(context).key ?: ""
+        autoJob = scope.launch {
+            try {
+                val current = StreamController.state.value
+                if (StreamController.isStreaming) {
+                    if (!forceStop && !(current.automatic && current.host?.transport == Transport.WiFi)) return@launch
+                    StreamController.stop(context)
+                    StreamController.state.first { it.link == LinkState.Idle }
+                }
+                lastAutoNetwork = NetworkIdentity.current(context).key ?: ""
+                val host = findAutomaticHost(context, settings)
+                if (host == null) {
+                    StreamController.finished(error = null, deviceNotFound = true)
+                    return@launch
+                }
+                if (!StreamController.isStreaming && pendingHost == null && pendingLaunch.value == null) {
+                    connectedNetwork = NetworkIdentity.current(context).key
+                    StreamController.clearError()
+                    startSession(context, settings, host, automatic = true)
+                    screen = Screen.Connecting
+                }
+            } catch (e: CancellationException) {
+                throw e
+            }
+        }
+    }
+
     fun retry() {
-        settings.lastConnectedHost?.let { connect(it, automatic = true) }
+        autoConnect()
     }
 
     LaunchedEffect(request, pendingHost) {
@@ -238,6 +342,7 @@ private fun AndroidRoot(settings: AppSettings, pendingLaunch: MutableStateFlow<L
         val current = StreamController.state.value
         if (current.automatic && current.link == LinkState.Connecting && info != null) {
             // 显式配对优先，等旧服务真正退出再交给新电脑。
+            cancelAutoProbe()
             StreamController.stop(context)
             StreamController.state.first { it.link == LinkState.Idle }
         }
@@ -255,7 +360,10 @@ private fun AndroidRoot(settings: AppSettings, pendingLaunch: MutableStateFlow<L
         StreamController.clearError()
         val host = QrPairing.resolve(info)
         StreamController.uiVisible.first { it }
-        if (pendingLaunch.compareAndSet(launch, null)) connect(host)
+        if (pendingLaunch.compareAndSet(launch, null)) {
+            cancelAutoProbe()
+            connect(host)
+        }
     }
 
     LaunchedEffect(switchingTo) {
@@ -263,12 +371,42 @@ private fun AndroidRoot(settings: AppSettings, pendingLaunch: MutableStateFlow<L
         if (screen != Screen.Suixin) return@LaunchedEffect
         val host = settings.computerTargets().firstOrNull { it?.key == target }
         if (host != null && StreamController.state.value.host?.key != target) {
+            cancelAutoProbe()
             StreamController.stop(context)
             StreamController.state.first { it.link == LinkState.Idle }
             StreamController.uiVisible.first { it }
+            connectedNetwork = NetworkIdentity.current(context).key
             startSession(context, settings, host, automatic = true, controlOnly = true)
         }
         switchingTo = null
+    }
+
+    LaunchedEffect(networkEvent) {
+        if (networkEvent == 0L) return@LaunchedEffect
+        val snapshot = NetworkIdentity.current(context)
+        val key = snapshot.key ?: ""
+        if (lastAutoNetwork == key) return@LaunchedEffect
+        val st = StreamController.state.value
+        when {
+            screen == Screen.Connect && st.link == LinkState.Idle && settings.onboarded.value &&
+                pendingHost == null && pendingLaunch.value == null ->
+                autoConnect(forceStop = autoJob?.isActive == true)
+            st.automatic && st.host?.transport == Transport.WiFi && st.link == LinkState.Connecting ->
+                autoConnect(forceStop = true)
+            st.automatic && st.host?.transport == Transport.WiFi && st.link == LinkState.Reconnecting &&
+                connectedNetwork != snapshot.key ->
+                autoConnect(forceStop = true)
+        }
+    }
+
+    LaunchedEffect(stream.link, stream.automatic, stream.host?.transport) {
+        if (stream.link != LinkState.Reconnecting || !stream.automatic || stream.host?.transport != Transport.WiFi) {
+            return@LaunchedEffect
+        }
+        delay(250)
+        val current = StreamController.state.value
+        if (current.link != LinkState.Reconnecting || !current.automatic) return@LaunchedEffect
+        if (NetworkIdentity.current(context).key != connectedNetwork) autoConnect(forceStop = true)
     }
 
     LaunchedEffect(stream.link, screen, switchingTo) {
@@ -298,6 +436,7 @@ private fun AndroidRoot(settings: AppSettings, pendingLaunch: MutableStateFlow<L
             Screen.Settings -> settingsReturn
             Screen.Keyboard -> keyboardReturn
             Screen.Connecting -> {
+                cancelAutoProbe()
                 if (StreamController.state.value.link == LinkState.Connecting) StreamController.stop(context)
                 Screen.Connect
             }
@@ -332,6 +471,7 @@ private fun AndroidRoot(settings: AppSettings, pendingLaunch: MutableStateFlow<L
                 onConnect = { connect(it) },
                 onRetry = ::retry,
                 onScanQr = {
+                    cancelAutoProbe()
                     StreamController.clearError()
                     QrPairing.scan(context, onResult = { pendingLaunch.value = LaunchRequest(it) }, onError = StreamController::reportError)
                 },
@@ -394,13 +534,40 @@ private fun AndroidRoot(settings: AppSettings, pendingLaunch: MutableStateFlow<L
 
 @SuppressLint("MissingPermission") // 先检查蓝牙权限，取消配对后不再触发系统配对弹窗。
 private fun canReachTransport(context: Context, host: Host): Boolean = when (host.transport) {
-    Transport.WiFi -> {
-        val networks = context.getSystemService(ConnectivityManager::class.java)
-        networks?.getNetworkCapabilities(networks.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
-    }
+    Transport.WiFi -> NetworkIdentity.current(context).hasNetwork
     Transport.Bluetooth -> hasConnectPermission(context) &&
         context.getSystemService(BluetoothManager::class.java)?.adapter?.bondedDevices?.any { it.address == host.address } == true
     Transport.Usb -> true
+}
+
+private suspend fun findAutomaticHost(context: Context, settings: AppSettings): Host? {
+    val snapshot = NetworkIdentity.current(context)
+    val saved = settings.savedHosts.value
+    val last = settings.lastConnectedHost
+    val candidates = autoConnectCandidates(
+        saved = saved,
+        lastConnected = last,
+        networkLastKey = settings.preferredHostForNetwork(snapshot.key),
+        localIpv4 = snapshot.localIpv4,
+        prefixLength = snapshot.prefixLength,
+    )
+    if (snapshot.hasNetwork && candidates.isNotEmpty()) {
+        val codecs = if (settings.compression.value) Codec.Pcm.bit or Codec.Opus.bit else Codec.Pcm.bit
+        val deviceName = android.provider.Settings.Global.getString(
+            context.contentResolver,
+            android.provider.Settings.Global.DEVICE_NAME,
+        )?.takeIf { it.isNotBlank() } ?: Build.MODEL
+        val probe = UdpProbe(deviceName, codecs)
+        val winner = firstResponder(candidates, { it.priority }) { candidate ->
+            probe.probe(candidate.host, probeTimeoutMs(candidate.host))
+        }
+        if (winner != null) {
+            Log.i("FreeControl", "Auto-connect chose ${winner.host.name} (${winner.host.key}) on ${snapshot.key ?: "unknown"}")
+            return winner.host
+        }
+    }
+    val fallback = last?.takeIf { it.transport != Transport.WiFi }
+    return fallback?.takeIf { canReachTransport(context, it) }
 }
 
 /** Connects with the mic and speaker as they were last time, if the user wants that. */
@@ -440,7 +607,7 @@ private fun ProjectionConsent(stream: app.phoneinput.android.stream.StreamUiStat
         StreamController.update { it.copy(projectionAsk = null) }
         pendingProjection = purpose
         val mgr = context.getSystemService(android.media.projection.MediaProjectionManager::class.java)
-        // Android 14+: ask for the whole screen; "A single app" would share only PhoneInput itself.
+        // Android 14+: ask for the whole screen; "A single app" would share only FreeControl itself.
         val intent = if (android.os.Build.VERSION.SDK_INT >= 34) {
             mgr.createScreenCaptureIntent(android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay())
         } else {

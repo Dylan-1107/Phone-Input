@@ -69,7 +69,7 @@ fun shareDownloadLink(context: Context) {
     context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
 
-/** Shown the first time the app opens: PhoneInput needs its computer app too. */
+/** Shown the first time the app opens: FreeControl needs its computer app too. */
 @Composable
 fun WelcomeScreen(onDone: () -> Unit, onGuide: () -> Unit) {
     val context = LocalContext.current

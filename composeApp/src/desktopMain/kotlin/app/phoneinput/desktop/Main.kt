@@ -2,7 +2,8 @@ package app.phoneinput.desktop
 
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -11,14 +12,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Tray
 import androidx.compose.ui.window.Window
@@ -36,7 +37,6 @@ import app.phoneinput.desktop.ui.WindowFrame
 import app.phoneinput.desktop.win.Autostart
 import app.phoneinput.desktop.win.StorePackage
 import app.phoneinput.protocol.HostOs
-import app.phoneinput.ui.icons.PmIcons
 import app.phoneinput.update.UpdateState
 import app.phoneinput.ui.theme.PhoneInputTheme
 import kotlinx.coroutines.runBlocking
@@ -47,6 +47,7 @@ import java.awt.SystemTray
 import javax.swing.JOptionPane
 import kotlin.system.exitProcess
 import app.phoneinput.generated.resources.*
+import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 fun main(args: Array<String>) {
@@ -55,7 +56,7 @@ fun main(args: Array<String>) {
         JOptionPane.showMessageDialog(
             null,
             runBlocking { getString(Res.string.tray_running) },
-            "PhoneInput",
+            runBlocking { getString(Res.string.brand_name) },
             JOptionPane.INFORMATION_MESSAGE,
         )
         exitProcess(1)
@@ -92,7 +93,7 @@ private fun runApp(controller: DesktopController, startInTray: Boolean) = applic
 
     val state by controller.state.collectAsState()
     val main = remember { MainWindowState(startInTray, SystemTray.isSupported(), HostInfo.os == HostOs.Windows) }
-    val appIcon = rememberVectorPainter(PmIcons.AppMark)
+    val appIcon = painterResource(Res.drawable.app_icon)
     val quit = this::exitApplication
     val closeWindow = { main.close(quit) }
 
@@ -144,7 +145,7 @@ private fun runApp(controller: DesktopController, startInTray: Boolean) = applic
     Window(
         onCloseRequest = closeWindow,
         visible = main.visible,
-        title = "PhoneInput",
+        title = stringResource(Res.string.brand_name),
         icon = appIcon,
         state = main.state,
         undecorated = true,
@@ -180,8 +181,13 @@ private fun runApp(controller: DesktopController, startInTray: Boolean) = applic
                 onHideToTray = if (main.hasTray && !main.closeToTray) main::hide else null,
                 onClose = closeWindow,
                 titleContent = {
-                    Icon(PmIcons.AppMark, contentDescription = null, tint = Color.Unspecified, modifier = Modifier.size(22.dp))
-                    TitleText("PhoneInput")
+                    Image(
+                        painter = painterResource(Res.drawable.app_icon),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(22.dp).clip(RoundedCornerShape(6.dp)),
+                    )
+                    TitleText(stringResource(Res.string.brand_name))
                     Spacer(Modifier.size(6.dp))
                     TitleStatus(state)
                 },

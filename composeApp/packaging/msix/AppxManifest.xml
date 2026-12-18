@@ -11,6 +11,7 @@
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
   IgnorableNamespaces="uap desktop desktop2 rescap">
 
+  <!-- 保留 Partner Center 的 Store 产品标识；用户可见名称统一为随心控。 -->
   <Identity
     Name="DrAtomic.PhoneInput"
     Publisher="CN=59C61989-EB11-480C-9DAE-138946F0898B"
@@ -18,10 +19,10 @@
     ProcessorArchitecture="x64" />
 
   <Properties>
-    <DisplayName>Phone Input</DisplayName>
+    <DisplayName>随心控</DisplayName>
     <PublisherDisplayName>Dr Atomic</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
-    <Description>Use your Android phone as your PC's microphone.</Description>
+    <Description>随心控 — 把手机变成电脑的麦克风、扬声器、鼠标和键盘</Description>
   </Properties>
 
   <Dependencies>
@@ -33,10 +34,10 @@
   </Resources>
 
   <Applications>
-    <Application Id="PhoneInput" Executable="PhoneInput.exe" EntryPoint="Windows.FullTrustApplication">
+    <Application Id="FreeControl" Executable="FreeControl.exe" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements
-        DisplayName="Phone Input"
-        Description="Use your Android phone as your PC's microphone."
+        DisplayName="随心控"
+        Description="随心控 — 把手机变成电脑的麦克风、扬声器、鼠标和键盘"
         BackgroundColor="transparent"
         Square150x150Logo="Assets\Square150x150Logo.png"
         Square44x44Logo="Assets\Square44x44Logo.png">
@@ -44,9 +45,9 @@
       </uap:VisualElements>
       <Extensions>
         <!-- "Start with Windows": off until the user turns it on in Settings › Apps › Startup.
-             PhoneInputTray.exe is the same launcher with the default argument tray. -->
-        <desktop:Extension Category="windows.startupTask" Executable="PhoneInputTray.exe" EntryPoint="Windows.FullTrustApplication">
-          <desktop:StartupTask TaskId="PhoneInputStartup" Enabled="false" DisplayName="Phone Input" />
+             FreeControlTray.exe is the same launcher with the default argument tray. -->
+        <desktop:Extension Category="windows.startupTask" Executable="FreeControlTray.exe" EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="FreeControlStartup" Enabled="false" DisplayName="随心控" />
         </desktop:Extension>
       </Extensions>
     </Application>
@@ -56,13 +57,13 @@
     <!-- Phones send audio (UDP 5823) and discover the PC (UDP 5824) on the local network; screen sharing uses TCP 5826.
          TCP 5825 (USB) listens on 127.0.0.1 only and needs no rule. -->
     <desktop2:Extension Category="windows.firewallRules">
-      <desktop2:FirewallRules Executable="PhoneInput.exe">
+      <desktop2:FirewallRules Executable="FreeControl.exe">
         <desktop2:Rule Direction="in" IPProtocol="UDP" LocalPortMin="5823" LocalPortMax="5824" Profile="all" />
         <desktop2:Rule Direction="in" IPProtocol="TCP" LocalPortMin="5826" LocalPortMax="5826" Profile="all" />
       </desktop2:FirewallRules>
     </desktop2:Extension>
     <desktop2:Extension Category="windows.firewallRules">
-      <desktop2:FirewallRules Executable="PhoneInputTray.exe">
+      <desktop2:FirewallRules Executable="FreeControlTray.exe">
         <desktop2:Rule Direction="in" IPProtocol="UDP" LocalPortMin="5823" LocalPortMax="5824" Profile="all" />
         <desktop2:Rule Direction="in" IPProtocol="TCP" LocalPortMin="5826" LocalPortMax="5826" Profile="all" />
       </desktop2:FirewallRules>

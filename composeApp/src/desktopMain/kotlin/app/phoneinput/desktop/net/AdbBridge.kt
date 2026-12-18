@@ -39,7 +39,7 @@ data class UsbStatus(
  * so the phone app can reach this computer at 127.0.0.1:5825 over the cable.
  *
  * Uses an adb that is already installed (PATH, Android SDK) so it shares the running adb server;
- * otherwise it can download Google's platform-tools into PhoneInput's own folder.
+ * otherwise it can download Google's platform-tools into FreeControl's own folder.
  */
 class AdbBridge(
     private val port: Int,
@@ -51,8 +51,13 @@ class AdbBridge(
     private val reversed = HashSet<String>()
     private val hardware = HashMap<String, String>()
 
-    private val ownToolsDir: File = (System.getenv("LOCALAPPDATA")?.let { File(it, "PhoneInput") }
-        ?: File(System.getProperty("user.home"), ".local/share/phoneinput")).resolve("platform-tools")
+    private val ownToolsDir: File = run {
+        val localAppData = System.getenv("LOCALAPPDATA")
+        val base = localAppData?.let(::File) ?: File(System.getProperty("user.home"), ".local/share")
+        val current = File(base, if (localAppData != null) "FreeControl" else "freecontrol").resolve("platform-tools")
+        val legacy = File(base, if (localAppData != null) "PhoneInput" else "phoneinput").resolve("platform-tools")
+        if (!current.isDirectory && legacy.isDirectory) legacy else current
+    }
 
     fun start() {
         running = true
@@ -113,7 +118,7 @@ class AdbBridge(
         return UsbDevice(parts[0], model, state)
     }
 
-    /** The adb PhoneInput uses, once found. */
+    /** The adb FreeControl uses, once found. */
     val adbPath: String? get() = status.adbPath
 
     /**
@@ -170,7 +175,7 @@ class AdbBridge(
         null
     }
 
-    /** Downloads Google's Android platform-tools (adb) into PhoneInput's folder. */
+    /** Downloads Google's Android platform-tools (adb) into FreeControl's folder. */
     fun installPlatformTools() {
         if (status.installing) return
         publish(status.copy(installing = true, error = null))

@@ -56,7 +56,7 @@ data class ScreenUi(
 
 /**
  * Shows a connected phone's screen on this computer, with the phone's consent each time:
- * asks over the PhoneInput link ([Packet.ScreenAsk]), then starts a [PhoneScreenSession] over adb
+ * asks over the FreeControl link ([Packet.ScreenAsk]), then starts a [PhoneScreenSession] over adb
  * and keeps the phone told ([Packet.ScreenState]) so it can show that it's shared and stop it.
  * One phone at a time.
  */
@@ -105,7 +105,7 @@ class ScreenController(
             val until = System.currentTimeMillis() + ASK_TIMEOUT_MS
             while (isActive && _ui.value?.phase == ScreenPhase.Asking && requestId == id) {
                 if (System.currentTimeMillis() > until) {
-                    fail("${ui.phoneName} didn't answer. Check the phone, and update PhoneInput on it if it's an older version.")
+                    fail("${ui.phoneName} didn't answer. Check the phone, and update FreeControl on it if it's an older version.")
                     break
                 }
                 if (!server.sendTo(ui.sessionId, Packet.ScreenAsk(ui.sessionId, id, control = true))) {
@@ -132,7 +132,7 @@ class ScreenController(
             job = scope.launch {
                 delay(BASIC_CONNECT_MS)
                 if (_ui.value?.phase == ScreenPhase.Starting && session == null) {
-                    fail("${ui.phoneName} didn't start sharing. On the phone, allow PhoneInput to record the screen when Android asks.")
+                    fail("${ui.phoneName} didn't start sharing. On the phone, allow FreeControl to record the screen when Android asks.")
                 }
             }
             return

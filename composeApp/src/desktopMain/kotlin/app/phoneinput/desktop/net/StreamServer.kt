@@ -156,7 +156,7 @@ class StreamServer(
     val hasActiveSession: Boolean get() = activeId != null
 
     /**
-     * Binds the audio port. Not SO_REUSEADDR: on Windows that lets a second PhoneInput bind the same
+     * Binds the audio port. Not SO_REUSEADDR: on Windows that lets a second FreeControl bind the same
      * port and the OS then hands each datagram to only one of them. Throws BindException if taken.
      */
     fun bind() {

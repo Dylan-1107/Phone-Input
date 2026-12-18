@@ -31,7 +31,7 @@ import kotlin.concurrent.thread
 interface Link : Closeable {
     fun send(packet: Packet)
 
-    /** Next decodable packet; null for datagrams that aren't PhoneInput packets. */
+    /** Next decodable packet; null for datagrams that aren't FreeControl packets. */
     fun receive(): Packet?
 }
 
@@ -154,7 +154,7 @@ class TcpLink private constructor(private val socket: Socket) : FramedLink(socke
 }
 
 /**
- * Bluetooth: RFCOMM to a computer paired with this phone. Windows advertises PhoneInput's service
+ * Bluetooth: RFCOMM to a computer paired with this phone. Windows advertises FreeControl's service
  * UUID over SDP; on Linux there's no SDP record, so the fixed channels are tried in order. The
  * way that worked is remembered per computer and tried first next time.
  */
@@ -170,7 +170,7 @@ class BluetoothLink private constructor(private val socket: BluetoothSocket, pri
     override fun toString() = "Bluetooth ${socket.remoteDevice.address} ($via)"
 
     companion object {
-        private const val TAG = "PhoneInput"
+        private const val TAG = "FreeControl"
         private val serviceUuid = UUID.fromString(PhoneInputProtocol.BLUETOOTH_SERVICE_UUID)
 
         /** Bluetooth address → what connected last time: 0 for the SDP service, else the channel. */

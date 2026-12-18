@@ -1,6 +1,7 @@
 package app.phoneinput.android.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,6 +45,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -83,6 +85,7 @@ import app.phoneinput.ui.components.SegmentedControl
 import app.phoneinput.ui.components.rise
 import androidx.compose.foundation.border
 import app.phoneinput.generated.resources.*
+import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 /** One row of the computer list: a saved host, a discovered one, or both. */
@@ -120,7 +123,7 @@ fun ConnectScreen(
     }
     val idle = stream.link == LinkState.Idle
     val canRetry = remember(stream.deviceNotFound, saved) {
-        stream.deviceNotFound && settings.lastConnectedHost != null
+        stream.deviceNotFound && saved.isNotEmpty()
     }
 
     val panel: @Composable (Modifier) -> Unit = { m ->
@@ -271,10 +274,13 @@ fun ConnectScreen(
 @Composable
 private fun TopBar(onSettings: () -> Unit) {
     Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(30.dp).clip(RoundedCornerShape(10.dp)).background(PmColors.Accent), contentAlignment = Alignment.Center) {
-            Icon(PmIcons.Phone, contentDescription = null, tint = PmColors.OnAccent, modifier = Modifier.size(17.dp))
-        }
-        Text("PhoneInput", color = PmColors.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, fontFamily = PmDisplay, modifier = Modifier.padding(start = 10.dp).weight(1f))
+        Image(
+            painter = painterResource(Res.drawable.app_icon),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)),
+        )
+        Text(stringResource(Res.string.brand_name), color = PmColors.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, fontFamily = PmDisplay, modifier = Modifier.padding(start = 10.dp).weight(1f))
         BarIconButton(PmIcons.Sliders, stringResource(Res.string.common_settings), onSettings)
     }
 }

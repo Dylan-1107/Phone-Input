@@ -11,7 +11,7 @@ plugins {
 }
 
 /** App version for the APK and desktop installers; CI passes the tag (v1.2.3 → 1.2.3) with -PappVersion. */
-val appVersion = (findProperty("appVersion") as String?)?.removePrefix("v") ?: "1.4.23"
+val appVersion = (findProperty("appVersion") as String?)?.removePrefix("v") ?: "1.4.24"
 
 /** JavaCPP platform of the machine building the desktop app (installers are built on each OS). */
 val nativePlatform: String = run {
@@ -191,7 +191,7 @@ if (nativePlatform.startsWith("windows")) {
                 "--app-image", appImage.get().dir(app).asFile.path, "--resource-dir", temporaryDir.path,
                 "--name", app, "--app-version", packageVersion.get(), "--vendor", packageVendor.get(),
                 "--description", packageDescription.get(), "--license-file", licenseFile.get().asFile.path,
-                "--win-dir-chooser", "--win-shortcut", "--win-menu", "--win-menu-group", winMenuGroup.get(),
+                "--win-shortcut", "--win-menu", "--win-menu-group", winMenuGroup.get(),
                 "--win-upgrade-uuid", winUpgradeUuid.get(),
             )
             process.environment()["PATH"] = "${wixToolsetDir.get().asFile};${System.getenv("PATH")}"
@@ -209,7 +209,7 @@ compose.desktop {
 
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb, TargetFormat.Rpm)
-            packageName = "PhoneInput"
+            packageName = "FreeControl"
             windows {
                 packageVersion = appVersion
                 exePackageVersion = appVersion
@@ -218,17 +218,17 @@ compose.desktop {
                 upgradeUuid = "2CCCE26B-1393-384B-94A2-49ED8BCB690A"
                 // Start Menu entry and desktop shortcut; the .exe is jpackage's wrapper around the same MSI.
                 menu = true
-                menuGroup = "PhoneInput"
+                menuGroup = "随心控"
                 shortcut = true
                 // Shell icon for the .exe, shortcuts and Add/Remove Programs (the window/tray icon is drawn in code).
                 iconFile.set(project.file("packaging/icon.ico"))
             }
             packageVersion = appVersion
-            description = "Use your phone as a microphone"
-            vendor = "Dr-At0mic"
+            description = "FreeControl - turn your Android phone into your PC's microphone, speaker, mouse and keyboard"
+            vendor = "OuO1107"
             licenseFile.set(rootProject.file("LICENSE"))
             linux {
-                packageName = "phoneinput"
+                packageName = "freecontrol"
                 appCategory = "sound"
                 menuGroup = "AudioVideo;Audio;"
                 debMaintainer = "92196795+Dr-At0mic@users.noreply.github.com"

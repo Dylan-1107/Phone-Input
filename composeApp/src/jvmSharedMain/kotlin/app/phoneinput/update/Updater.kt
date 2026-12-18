@@ -118,32 +118,59 @@ class Updater(
     }
 
     private fun fetchLatest(): Release? {
-        val conn = open(ReleaseFeed.LATEST_API)
-        conn.setRequestProperty("Accept", "application/vnd.github+json")
-        try {
-            return when (conn.responseCode) {
-                200 -> ReleaseFeed.parse(conn.inputStream.bufferedReader().readText())
-                404 -> null // no releases yet
-                else -> throw IOException("GitHub answered HTTP ${conn.responseCode}")
+        val apiFailure = try {
+            val res = openFollowing(ReleaseFeed.LATEST_API, mapOf("Accept" to "application/vnd.github+json"))
+            try {
+                when (res.conn.responseCode) {
+                    200 -> return ReleaseFeed.parse(res.conn.inputStream.bufferedReader().readText())
+                    404 -> return null // no releases yet
+                    else -> IOException("GitHub answered HTTP ${res.conn.responseCode}")
+                }
+            } finally {
+                res.conn.disconnect()
             }
-        } finally {
-            conn.disconnect()
+        } catch (e: IOException) {
+            e
+        }
+        log("GitHub API unavailable (${apiFailure.message}); trying the release page", apiFailure)
+        return try {
+            fetchLatestFromPage()
+        } catch (e: IOException) {
+            log("Release page fallback failed", e)
+            throw apiFailure
         }
     }
 
-    private fun fetchText(url: String): String {
-        val conn = open(url)
-        try {
-            if (conn.responseCode != 200) throw IOException("Download failed (HTTP ${conn.responseCode}).")
-            return conn.inputStream.bufferedReader().readText()
+    /** API 限流或不可用时，从 releases/latest 的跳转和附件片段读出最新版本。 */
+    private fun fetchLatestFromPage(): Release? {
+        val latest = openFollowing(ReleaseFeed.RELEASES_PAGE)
+        val (pageUrl, tag) = try {
+            val code = latest.conn.responseCode
+            if (code != 200) throw IOException("Release page answered HTTP $code")
+            val tag = ReleaseFeed.tagFromReleaseUrl(latest.finalUrl) ?: return null
+            latest.finalUrl to tag
         } finally {
-            conn.disconnect()
+            latest.conn.disconnect()
+        }
+        val expanded = runCatching { fetchText(ReleaseFeed.expandedAssetsUrl(tag)) }.getOrNull()
+        val html = expanded ?: fetchText(pageUrl)
+        return ReleaseFeed.parseExpandedAssets(html, tag, pageUrl)
+    }
+
+    private fun fetchText(url: String): String {
+        val res = openFollowing(url)
+        try {
+            if (res.conn.responseCode != 200) throw IOException("Download failed (HTTP ${res.conn.responseCode}).")
+            return res.conn.inputStream.bufferedReader().readText()
+        } finally {
+            res.conn.disconnect()
         }
     }
 
     private fun downloadFile(asset: ReleaseAsset, target: File, onProgress: (Float?) -> Unit) {
-        val conn = open(asset.url)
+        val res = openFollowing(asset.url)
         try {
+            val conn = res.conn
             if (conn.responseCode != 200) throw IOException("Download failed (HTTP ${conn.responseCode}).")
             val total = conn.contentLengthLong.takeIf { it > 0 } ?: asset.size.takeIf { it > 0 }
             val tmp = File(target.path + ".part")
@@ -170,15 +197,33 @@ class Updater(
                 if (!tmp.renameTo(target)) throw IOException("Couldn't save the update.")
             }
         } finally {
-            conn.disconnect()
+            res.conn.disconnect()
         }
     }
 
-    private fun open(url: String): HttpURLConnection = (URI(url).toURL().openConnection() as HttpURLConnection).apply {
-        connectTimeout = 15_000
-        readTimeout = 30_000
-        instanceFollowRedirects = true
-        setRequestProperty("User-Agent", "PhoneInput/${currentVersion ?: "dev"}")
+    private data class HttpResult(val conn: HttpURLConnection, val finalUrl: String)
+
+    private fun openFollowing(url: String, headers: Map<String, String> = emptyMap()): HttpResult {
+        var current = url
+        repeat(MAX_REDIRECTS + 1) { hop ->
+            val conn = (URI(current).toURL().openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15_000
+                readTimeout = 30_000
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", "FreeControl/${currentVersion ?: "dev"}")
+                headers.forEach { (key, value) -> setRequestProperty(key, value) }
+            }
+            val code = conn.responseCode
+            if (code in 301..308) {
+                val location = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (location.isNullOrBlank() || hop == MAX_REDIRECTS) throw IOException("Too many redirects.")
+                current = URI(current).resolve(location).toString()
+            } else {
+                return HttpResult(conn, current)
+            }
+        }
+        throw IOException("Too many redirects.")
     }
 
     private fun sha256(file: File): String {
@@ -197,5 +242,6 @@ class Updater(
     companion object {
         /** How often a running app looks for updates. GitHub allows 60 unauthenticated API calls per hour. */
         const val CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000L
+        private const val MAX_REDIRECTS = 5
     }
 }

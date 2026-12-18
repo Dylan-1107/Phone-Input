@@ -24,7 +24,7 @@ data class VirtualMicStatus(
 interface VirtualMic : AutoCloseable {
     val status: VirtualMicStatus
 
-    /** Opens the device PhoneInput plays into, or null when unavailable. */
+    /** Opens the device FreeControl plays into, or null when unavailable. */
     fun openOutput(): AudioOutput?
 
     override fun close() {}
@@ -50,7 +50,7 @@ class VbCableMic : VirtualMic {
         VirtualMicStatus(
             ready = false,
             deviceName = "VB-CABLE not installed",
-            help = "PhoneInput uses the free VB-CABLE driver as its microphone on Windows. Install it once and apps can pick your phone as a mic.",
+            help = "FreeControl uses the free VB-CABLE driver as its microphone on Windows. Install it once and apps can pick your phone as a mic.",
             helpUrl = "https://vb-audio.com/Cable/",
         )
     }
@@ -69,7 +69,7 @@ class VbCableMic : VirtualMic {
 }
 
 /**
- * Linux: create a null sink plus a remapped source named "PhoneInput Microphone", then play into
+ * Linux: create a null sink plus a remapped source named "FreeControl Microphone", then play into
  * the sink with pacat. Modules we load are unloaded on close; existing ones are reused.
  */
 class PulseVirtualMic : VirtualMic {
@@ -80,7 +80,7 @@ class PulseVirtualMic : VirtualMic {
             loadedModules += pactl(
                 "load-module", "module-null-sink",
                 "sink_name=$SINK",
-                "sink_properties=\"device.description='PhoneInput Output'\"",
+                "sink_properties=\"device.description='FreeControl Output'\"",
             ).trim()
         }
         if (pactl("list", "short", "sources").lines().none { it.split('\t').getOrNull(1) == SOURCE }) {
@@ -88,15 +88,15 @@ class PulseVirtualMic : VirtualMic {
                 "load-module", "module-remap-source",
                 "master=$SINK.monitor",
                 "source_name=$SOURCE",
-                "source_properties=\"device.description='PhoneInput Microphone'\"",
+                "source_properties=\"device.description='FreeControl Microphone'\"",
             ).trim()
         }
-        VirtualMicStatus(ready = true, deviceName = "PhoneInput Microphone")
+        VirtualMicStatus(ready = true, deviceName = "FreeControl Microphone")
     } catch (e: Exception) {
         VirtualMicStatus(
             ready = false,
             deviceName = "Audio server not found",
-            help = "PhoneInput needs PulseAudio or PipeWire (with pipewire-pulse) and the pactl/pacat tools from pulseaudio-utils.",
+            help = "FreeControl needs PulseAudio or PipeWire (with pipewire-pulse) and the pactl/pacat tools from pulseaudio-utils.",
         )
     }
 
@@ -125,9 +125,9 @@ class PulseVirtualMic : VirtualMic {
 
 /**
  * Linux without pulseaudio-utils (stock Ubuntu with PipeWire): a `pw-loopback` process provides
- * the "PhoneInput Output" sink and the "PhoneInput Microphone" source, and pw-cat plays into the
+ * the "FreeControl Output" sink and the "FreeControl Microphone" source, and pw-cat plays into the
  * sink. Both nodes live only as long as that process. A small shell wrapper ends it as soon as
- * our pipe to its stdin closes, which also happens when PhoneInput is killed or crashes, so the
+ * our pipe to its stdin closes, which also happens when FreeControl is killed or crashes, so the
  * devices never outlive the app.
  */
 class PipeWireVirtualMic : VirtualMic {
@@ -135,8 +135,8 @@ class PipeWireVirtualMic : VirtualMic {
         ProcessBuilder(
             "sh", "-c", "exec 3<&0; pw-loopback \"\$@\" & p=\$!; { read _ <&3; kill \$p; } & wait \$p", "sh",
             "--name=phoneinput",
-            "--capture-props={ media.class=Audio/Sink node.name=$SINK node.description=\"PhoneInput Output\" audio.position=[MONO] }",
-            "--playback-props={ media.class=Audio/Source node.name=$SOURCE node.description=\"PhoneInput Microphone\" audio.position=[MONO] }",
+            "--capture-props={ media.class=Audio/Sink node.name=$SINK node.description=\"FreeControl Output\" audio.position=[MONO] }",
+            "--playback-props={ media.class=Audio/Source node.name=$SOURCE node.description=\"FreeControl Microphone\" audio.position=[MONO] }",
         )
             .redirectOutput(ProcessBuilder.Redirect.DISCARD)
             .redirectError(ProcessBuilder.Redirect.DISCARD)
@@ -144,13 +144,13 @@ class PipeWireVirtualMic : VirtualMic {
     }.getOrNull()
 
     override val status: VirtualMicStatus = if (loopback != null && !loopback.waitFor(STARTUP_MS, TimeUnit.MILLISECONDS)) {
-        VirtualMicStatus(ready = true, deviceName = "PhoneInput Microphone")
+        VirtualMicStatus(ready = true, deviceName = "FreeControl Microphone")
     } else {
         Log.w("pw-loopback failed to start (exit ${loopback?.exitValue()})")
         VirtualMicStatus(
             ready = false,
             deviceName = "Audio server not found",
-            help = "PhoneInput needs PipeWire (pipewire-bin) or PulseAudio with the pactl/pacat tools from pulseaudio-utils.",
+            help = "FreeControl needs PipeWire (pipewire-bin) or PulseAudio with the pactl/pacat tools from pulseaudio-utils.",
         )
     }
 

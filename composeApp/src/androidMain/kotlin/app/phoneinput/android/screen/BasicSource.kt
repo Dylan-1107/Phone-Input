@@ -121,7 +121,7 @@ class BasicSource(
         val dpi = context.resources.displayMetrics.densityDpi
         val vd = display
         if (vd == null) {
-            display = projection.createVirtualDisplay("PhoneInput", vw, vh, dpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, null)
+            display = projection.createVirtualDisplay("随心控", vw, vh, dpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, null)
         } else {
             // A projection may make only one virtual display (Android 14+): reuse it.
             vd.resize(vw, vh, dpi)
@@ -222,7 +222,7 @@ class BasicSource(
     }
 
     private companion object {
-        const val TAG = "PhoneInput"
+        const val TAG = "FreeControl"
         const val MAX_SIZE = 1600
         const val BITRATE = 6_000_000
     }

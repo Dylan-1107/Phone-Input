@@ -2,11 +2,23 @@ package app.phoneinput.android
 
 import app.phoneinput.android.stream.LinkState
 import app.phoneinput.android.stream.StreamUiState
+import app.phoneinput.protocol.Codec
 import app.phoneinput.protocol.HostOs
+import app.phoneinput.protocol.Packet
+import app.phoneinput.protocol.PacketCodec
+import app.phoneinput.protocol.PhoneInputProtocol
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -95,5 +107,101 @@ class AutoConnectTest {
         }
         assertTrue(start.afterDisconnect(null, deviceNotFound = true).deviceNotFound)
         assertEquals("断线", start.copy(link = LinkState.Reconnecting).afterDisconnect("断线").lastError)
+    }
+
+    @Test fun sameLanAndNetworkMemoryChooseTheRightComputer() {
+        val home = Host("家里电脑", "192.168.1.240", 5823, HostOs.Windows)
+        val office = Host("办公室电脑", "192.168.1.216", 5823, HostOs.Windows)
+        val relay = Host("办公室中继", "192.168.1.240", 15823, HostOs.Windows, officeRelay = true)
+        val remote = Host("远程电脑", "100.81.177.63", 5823, HostOs.Windows)
+        val saved = listOf(office, relay, home, remote)
+
+        assertTrue(isSameLan("192.168.1.240", "192.168.1.216", 24))
+        assertFalse(isSameLan("100.81.177.63", "192.168.1.216", 24))
+        assertFalse(isSameLan("not-an-ip", "192.168.1.216", 24))
+
+        // 在家里：当前网络上次是家里电脑，即使全局上次是办公室，也先选家里。
+        val atHome = autoConnectCandidates(saved, office, home.key, "192.168.1.216", 24)
+        assertEquals(home, atHome.first().host)
+        assertEquals(0, atHome.first().priority)
+
+        // 即使上次在家庭网络连过办公室中继，直连的家里电脑仍排在中继前面。
+        val relayLast = autoConnectCandidates(saved, relay, relay.key, "192.168.1.216", 24)
+        assertEquals(relay, relayLast.first { it.host == relay }.host)
+        assertTrue(relayLast.first { it.host == home }.priority < relayLast.first { it.host == relay }.priority)
+
+        // 在办公室：当前网络记住的办公室电脑排第一。
+        val atOffice = autoConnectCandidates(saved, home, office.key, "192.168.1.216", 24)
+        assertEquals(office, atOffice.first().host)
+        assertEquals(0, atOffice.first().priority)
+    }
+
+    @Test fun firstResponderDoesNotWaitForDeadHigherPriorityHost() = runBlocking {
+        val started = System.nanoTime()
+        val winner = withTimeout(1_000L) {
+            firstResponder(listOf("dead", "live"), { if (it == "dead") 0 else 1 }, staggerMs = 40L) { candidate ->
+                if (candidate == "dead") {
+                    delay(5_000)
+                    false
+                } else {
+                    delay(60)
+                    true
+                }
+            }
+        }
+        assertEquals("live", winner)
+        assertTrue((System.nanoTime() - started) / 1_000_000 < 800)
+    }
+
+    @Test fun priorityGivesAPreferredHostAShortHeadStart() = runBlocking {
+        val winner = firstResponder(listOf("preferred", "fast"), { if (it == "preferred") 0 else 1 }, staggerMs = 60L) {
+            if (it == "preferred") {
+                delay(30)
+                true
+            } else {
+                delay(10)
+                true
+            }
+        }
+        assertEquals("preferred", winner)
+    }
+
+    @Test fun udpProbeAcceptsHelloAckAndCleansUpWithBye() = runBlocking {
+        val server = DatagramSocket(0, InetAddress.getLoopbackAddress())
+        server.soTimeout = 2_000
+        val byeSession = AtomicReference<Int?>()
+        val heardHello = AtomicInteger(0)
+        val responder = thread(isDaemon = true, name = "probe-test-server") {
+            val buf = ByteArray(PhoneInputProtocol.MAX_PACKET_BYTES)
+            try {
+                val request = DatagramPacket(buf, buf.size)
+                server.receive(request)
+                val hello = PacketCodec.decode(buf, request.length) as? Packet.Hello ?: return@thread
+                heardHello.incrementAndGet()
+                val ack = PacketCodec.encode(Packet.HelloAck(hello.sessionId, true, Codec.Opus, viewerTrust = true))
+                server.send(DatagramPacket(ack, ack.size, request.address, request.port))
+                val bye = DatagramPacket(buf, buf.size)
+                server.receive(bye)
+                val packet = PacketCodec.decode(buf, bye.length)
+                if (packet is Packet.Bye) byeSession.set(packet.sessionId)
+            } catch (_: Exception) {
+            } finally {
+                server.close()
+            }
+        }
+        val host = Host("测试电脑", "127.0.0.1", server.localPort, HostOs.Windows)
+        val probe = UdpProbe("测试手机", Codec.Pcm.bit or Codec.Opus.bit)
+        assertTrue(probe.probe(host, 1_500))
+        responder.join(2_000)
+        assertEquals(1, heardHello.get())
+        assertTrue(byeSession.get() != null)
+    }
+
+    @Test fun udpProbeTimesOutWhenNobodyAnswers() = runBlocking {
+        val unused = DatagramSocket(0, InetAddress.getLoopbackAddress()).use { it.localPort }
+        val host = Host("离线电脑", "127.0.0.1", unused, HostOs.Windows)
+        val started = System.nanoTime()
+        assertFalse(UdpProbe("测试手机", Codec.Pcm.bit).probe(host, 250))
+        assertTrue((System.nanoTime() - started) / 1_000_000 < 1_000)
     }
 }

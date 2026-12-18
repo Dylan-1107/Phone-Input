@@ -79,7 +79,7 @@ data class StreamUiState(
     val phoneSoundOn: Boolean = false,
     /** Why the phone's sound isn't playing on the computer, if it failed. */
     val phoneSoundMessage: String? = null,
-    /** Basic mode: "PhoneInput control" is on in Accessibility settings, so the computer's input works. */
+    /** Basic mode: "FreeControl control" is on in Accessibility settings, so the computer's input works. */
     val basicControlReady: Boolean = true,
     /** 整合页（含键盘模式）只在按住时录音，与常录开关一起原子切换。 */
     internal val pageActive: Boolean = false,

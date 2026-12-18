@@ -75,7 +75,7 @@ data class DesktopState(
     val gainDb: Float = 0f,
     val monitor: Boolean = false,
     val virtualMic: VirtualMicStatus = VirtualMicStatus.Checking,
-    /** PhoneInput can fetch and launch the driver setup itself (Windows / VB-CABLE). */
+    /** FreeControl can fetch and launch the driver setup itself (Windows / VB-CABLE). */
     val canInstallDriver: Boolean = false,
     val driverInstall: InstallState = InstallState.Idle,
     val outputError: Boolean = false,
@@ -85,12 +85,12 @@ data class DesktopState(
     val update: UpdateState = UpdateState.Idle,
     /** Look for updates on start and every few hours, and download them in the background. */
     val autoUpdate: Boolean = true,
-    /** Installed Windows builds only: a sign-in entry starts PhoneInput hidden in the tray. */
+    /** Installed Windows builds only: a sign-in entry starts FreeControl hidden in the tray. */
     val startWithWindows: Boolean = false,
     val startupChangeFailed: Boolean = false,
     /** The user chose "Later" for this version; the banner stays hidden until a newer one appears. */
     val dismissedUpdate: AppVersion? = null,
-    /** Linux: running the command that gives PhoneInput access to /dev/uinput. */
+    /** Linux: running the command that gives FreeControl access to /dev/uinput. */
     val enablingInput: Boolean = false,
     /** The phone window (a phone's screen on this computer); null while closed. */
     val screen: ScreenUi? = null,
@@ -202,10 +202,10 @@ class DesktopController : AutoCloseable {
         onAttachment = { channel, proof -> receiveAttachment(channel, proof, server::allowsAttachment) },
         onSource = { conn -> screen.openBasic(conn) },
     )
-    private val bluetooth = BluetoothBridge(server, HostInfo.os, "PhoneInput on $hostName") { status -> _state.update { it.copy(bluetooth = status) } }
+    private val bluetooth = BluetoothBridge(server, HostInfo.os, "随心控 on $hostName") { status -> _state.update { it.copy(bluetooth = status) } }
 
     /**
-     * Claims both UDP ports exclusively. False means another program (usually another PhoneInput,
+     * Claims both UDP ports exclusively. False means another program (usually another FreeControl,
      * maybe hidden in the tray) holds them; nothing is left bound in that case.
      */
     fun bindPorts(): Boolean = try {
@@ -226,7 +226,7 @@ class DesktopController : AutoCloseable {
     }
 
     fun start() {
-        Log.i("PhoneInput ${DesktopInstaller.currentVersion ?: "dev"} (${if (StorePackage.isPackaged) "Microsoft Store" else "GitHub"} build) starting on ${HostInfo.os} as $hostName, LAN ${_state.value.addresses}")
+        Log.i("随心控 ${DesktopInstaller.currentVersion ?: "dev"} (${if (StorePackage.isPackaged) "Microsoft Store" else "GitHub"} build) starting on ${HostInfo.os} as $hostName, LAN ${_state.value.addresses}")
         server.start()
         if (OfficeAccess.discovery) discovery.start()
         if (System.getProperty("phoneinput.office") != null) scope.launch(Dispatchers.IO) {
@@ -362,7 +362,7 @@ class DesktopController : AutoCloseable {
 
     fun downloadUpdate() = updater.download()
 
-    /** Quits PhoneInput, installs the downloaded version and starts it again. */
+    /** Quits FreeControl, installs the downloaded version and starts it again. */
     fun installUpdate() = updater.install()
 
     fun dismissUpdate() {
@@ -410,7 +410,7 @@ class DesktopController : AutoCloseable {
     /** Answers a phone's request to control the mouse and keyboard (remembered for next time), or revokes it. */
     fun setControl(sessionId: Int, allowed: Boolean) = server.setControl(sessionId, allowed)
 
-    /** Linux: installs a udev rule (with the user's password via pkexec) so PhoneInput can use /dev/uinput. */
+    /** Linux: installs a udev rule (with the user's password via pkexec) so FreeControl can use /dev/uinput. */
     fun enableInput() {
         if (HostInfo.os != HostOs.Linux || _state.value.enablingInput) return
         _state.update { it.copy(enablingInput = true) }
@@ -510,7 +510,7 @@ class DesktopController : AutoCloseable {
     }
 
     override fun close() {
-        Log.i("PhoneInput closing")
+        Log.i("随心控 closing")
         officeRelay?.close()
         screen.close()
         share.close()

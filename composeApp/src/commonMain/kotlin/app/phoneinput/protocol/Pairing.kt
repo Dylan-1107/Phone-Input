@@ -11,7 +11,7 @@ data class PairingInfo(
 /**
  * `phoneinput://connect?n=<name>&h=<ip>[,<ip>…]&p=<port>&os=<code>`
  *
- * A URI rather than bare data, so the phone's own camera app can also open PhoneInput from it.
+ * A URI rather than bare data, so the phone's own camera app can also open FreeControl from it.
  */
 object PairingUri {
     const val SCHEME = "phoneinput"

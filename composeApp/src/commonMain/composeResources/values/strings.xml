@@ -1,4 +1,5 @@
 <resources>
+    <string name="brand_name">FreeControl</string>
     <string name="common_db">%1$s dB</string>
     <string name="common_ms">%1$d ms</string>
     <string name="common_percent">%1$s%</string>
@@ -62,7 +63,7 @@
 
     <string name="connect_add_computer">Add computer</string>
     <string name="connect_address">Address</string>
-    <string name="connect_address_helper">Shown in PhoneInput on the computer</string>
+    <string name="connect_address_helper">Shown in FreeControl on the computer</string>
     <string name="connect_address_placeholder">192.168.1.24</string>
     <string name="connect_coming_soon">Coming soon</string>
     <string name="connect_computer">computer</string>
@@ -73,10 +74,10 @@
     <string name="connect_found_count">%1$d found</string>
     <string name="connect_get_computer_app">Don't have it? Get the computer app</string>
     <string name="connect_lowest_lag">Lowest lag, no Wi-Fi</string>
-    <string name="connect_microphone_permission">PhoneInput needs microphone permission to stream. Allow it in the prompt or in system settings.</string>
+    <string name="connect_microphone_permission">FreeControl needs microphone permission to stream. Allow it in the prompt or in system settings.</string>
     <string name="connect_more_options">More options for %1$s</string>
     <string name="connect_name_optional">Name (optional)</string>
-    <string name="connect_no_computers_intro">Open PhoneInput on your Windows or Linux computer. It shows up here when both are on the same Wi-Fi.</string>
+    <string name="connect_no_computers_intro">Open FreeControl on your Windows or Linux computer. It shows up here when both are on the same Wi-Fi.</string>
     <string name="connect_on_this_wifi">On this Wi-Fi</string>
     <string name="connect_on_wifi">On Wi-Fi</string>
     <string name="connect_qr_helper">Fastest. It's on the computer app.</string>
@@ -90,7 +91,7 @@
     <string name="connect_type_address">Type an address</string>
     <string name="connect_usb_step_1">Turn on USB debugging: Settings › About phone › tap Build number 7 times, then Developer options › USB debugging.</string>
     <string name="connect_usb_step_2">Plug the phone into the computer and tap Allow when asked.</string>
-    <string name="connect_usb_step_3">Keep PhoneInput open on the computer; it prepares the cable link by itself.</string>
+    <string name="connect_usb_step_3">Keep FreeControl open on the computer; it prepares the cable link by itself.</string>
 
     <string name="connection_allow_bluetooth_access">Allow Bluetooth access</string>
     <string name="connection_allowed">Allowed</string>
@@ -102,17 +103,17 @@
     <string name="connection_connect_over_bluetooth">Connect over Bluetooth</string>
     <string name="connection_desktop">Desktop</string>
     <string name="connection_first_use_permission_note">Mouse and keyboard ask for permission on the computer the first time.</string>
-    <string name="connection_keep_phoneinput_open_step">Keep PhoneInput open on the computer, then come back here.</string>
+    <string name="connection_keep_phoneinput_open_step">Keep FreeControl open on the computer, then come back here.</string>
     <string name="connection_keyboard_hint">Type + PC keys</string>
     <string name="connection_live_source">Live · %1$s</string>
     <string name="connection_lock_pc">Lock PC</string>
     <string name="connection_mouse_hint">Touchpad · Air · Slides</string>
     <string name="connection_muted_apps_silence">Muted — apps hear silence</string>
-    <string name="connection_nearby_devices_permission">PhoneInput needs access to nearby devices to see the computers paired with this phone.</string>
+    <string name="connection_nearby_devices_permission">FreeControl needs access to nearby devices to see the computers paired with this phone.</string>
     <string name="connection_needs_computer_update">Needs an update on the computer</string>
     <string name="connection_no_bluetooth">This phone doesn't have Bluetooth.</string>
     <string name="connection_not_available">Not available</string>
-    <string name="connection_not_listed_hint">Not listed? Pair it first, and keep PhoneInput open on the computer.</string>
+    <string name="connection_not_listed_hint">Not listed? Pair it first, and keep FreeControl open on the computer.</string>
     <string name="connection_off">Off</string>
     <string name="connection_ok">OK</string>
     <string name="connection_open_controls">Open controls</string>
@@ -162,7 +163,7 @@
     <string name="desktop_adb_missing">USB connections use Android's adb tool, which isn't on this computer yet.</string>
     <string name="desktop_bluetooth_off">Bluetooth: off</string>
     <string name="desktop_bluetooth_on">Bluetooth: ready</string>
-    <string name="desktop_bt_hint">PhoneInput keeps checking; turn Bluetooth on and it becomes ready by itself.</string>
+    <string name="desktop_bt_hint">FreeControl keeps checking; turn Bluetooth on and it becomes ready by itself.</string>
     <string name="desktop_bt_ready">Ready: choose Bluetooth in the phone app</string>
     <string name="desktop_buffer">Buffer</string>
     <string name="desktop_check_again">Check again</string>
@@ -174,22 +175,22 @@
     <string name="desktop_controlling">Mouse &amp; keyboard: %1$s</string>
     <string name="desktop_controls">Controls the mouse and keyboard</string>
     <string name="desktop_driver_download">Downloading VB-CABLE…</string>
-    <string name="desktop_driver_help">PhoneInput uses the free VB-CABLE driver as its microphone on Windows. Install it once and apps can pick your phone as a mic.</string>
+    <string name="desktop_driver_help">FreeControl uses the free VB-CABLE driver as its microphone on Windows. Install it once and apps can pick your phone as a mic.</string>
     <string name="desktop_driver_hint">Downloads the free VB-CABLE driver (donationware by VB-Audio) and opens its installer. Windows will ask for permission.</string>
     <string name="desktop_driver_info">About VB-CABLE</string>
     <string name="desktop_driver_missing">VB-CABLE not installed</string>
     <string name="desktop_driver_prompt">Finish in the VB-CABLE window: click “Install Driver”, then close it when it says it's done.</string>
-    <string name="desktop_driver_restart">VB-CABLE is installed. Restart your computer to finish, then open PhoneInput again.</string>
+    <string name="desktop_driver_restart">VB-CABLE is installed. Restart your computer to finish, then open FreeControl again.</string>
     <string name="desktop_enable">Enable</string>
     <string name="desktop_enabling">Enabling…</string>
     <string name="desktop_forget">Remove %1$s from Recent</string>
     <string name="desktop_gain">Gain</string>
-    <string name="desktop_input_hint">PhoneInput needs permission to create a virtual mouse and keyboard (/dev/uinput). This is asked once.</string>
+    <string name="desktop_input_hint">FreeControl needs permission to create a virtual mouse and keyboard (/dev/uinput). This is asked once.</string>
     <string name="desktop_input_request">A phone wants to control input and run quick actions</string>
     <string name="desktop_install">Install the Android app and open it on your phone or tablet.</string>
     <string name="desktop_install_driver">Install VB-CABLE</string>
     <string name="desktop_install_tools">Install Android tools (15 MB)</string>
-    <string name="desktop_intro">PhoneInput turns it into a microphone for this computer. Several devices can stay connected; pick the one to use from the list.</string>
+    <string name="desktop_intro">FreeControl turns it into a microphone for this computer. Several devices can stay connected; pick the one to use from the list.</string>
     <string name="desktop_level">Level</string>
     <string name="desktop_list">Or pick from the list</string>
     <string name="desktop_list_hint">On the same Wi-Fi, %1$s appears in the app. With a cable choose USB; if paired, Bluetooth.</string>
@@ -203,7 +204,7 @@
     <string name="desktop_no_devices">No devices connected yet.</string>
     <string name="desktop_noise_hint">Noise suppression is set on each phone (Settings › Noise suppression).</string>
     <string name="desktop_not_network">Not on a network</string>
-    <string name="desktop_open">Open PhoneInput</string>
+    <string name="desktop_open">Open FreeControl</string>
     <string name="desktop_open_screen">Open phone screen</string>
     <string name="desktop_output">Output</string>
     <string name="desktop_output_as">Apps will hear it as “%1$s”</string>
@@ -216,15 +217,15 @@
     <string name="desktop_platform_tools">Downloads Google's platform-tools (about 7 MB).</string>
     <string name="desktop_playing">Playing this computer's audio</string>
     <string name="desktop_plug_in">Plug in your phone with a cable and turn on USB debugging (Settings › Developer options).</string>
-    <string name="desktop_qr_instructions">In PhoneInput on your phone, tap Scan the QR code and point the camera here.</string>
-    <string name="desktop_qr_label">QR code: scan it with PhoneInput on your phone to connect</string>
-    <string name="desktop_qr_overlay_instructions">Open PhoneInput on your phone or tablet, tap Scan the QR code, and point the camera at this code. It connects to %1$s right away.</string>
+    <string name="desktop_qr_instructions">In FreeControl on your phone, tap Scan the QR code and point the camera here.</string>
+    <string name="desktop_qr_label">QR code: scan it with FreeControl on your phone to connect</string>
+    <string name="desktop_qr_overlay_instructions">Open FreeControl on your phone or tablet, tap Scan the QR code, and point the camera at this code. It connects to %1$s right away.</string>
     <string name="desktop_recent">Recent</string>
     <string name="desktop_replug">Not responding, replug the cable</string>
     <string name="desktop_restart">Restart to update</string>
     <string name="desktop_scan_connect">Scan to connect</string>
     <string name="desktop_scan_hint">Tap Scan the QR code in the app and point it at this screen. It connects right away.</string>
-    <string name="desktop_scan_phoneinput">Scan with PhoneInput</string>
+    <string name="desktop_scan_phoneinput">Scan with FreeControl</string>
     <string name="desktop_screen_hint">See %1$s's screen here and use it with this mouse and keyboard. For full control, use a USB cable or Wireless setup.</string>
     <string name="desktop_separate_window">%1$s's screen is open in its own window.</string>
     <string name="desktop_setup_usb">Set up USB</string>
@@ -244,7 +245,7 @@
     <string name="desktop_usb_one">USB: %1$d device ready</string>
     <string name="desktop_usb_ready">Ready: choose USB in the phone app</string>
     <string name="desktop_usb_setup">USB: not set up</string>
-    <string name="desktop_version">PhoneInput %1$s · %2$s</string>
+    <string name="desktop_version">FreeControl %1$s · %2$s</string>
     <string name="desktop_waiting">Waiting for a device</string>
     <string name="desktop_wifi_qr">Connect this computer to Wi-Fi to show a QR code.</string>
     <string name="desktop_wireless_hint">Do this once per phone. Then its screen opens here with full control, without a cable.</string>
@@ -275,7 +276,7 @@
     <string name="input_hold_to_move">Hold to move</string>
     <string name="input_latency">Latency</string>
     <string name="input_live">Live</string>
-    <string name="input_measure_failed">Couldn't hear the microphone. Check that PhoneInput may use it and that no other app is recording.</string>
+    <string name="input_measure_failed">Couldn't hear the microphone. Check that FreeControl may use it and that no other app is recording.</string>
     <string name="input_measure_intro">Put the phone where it sits during calls. First stay quiet for 5 seconds, then talk normally for 5 seconds.</string>
     <string name="input_measure_result">Room: %1$s\nTalking level: %2$s</string>
     <string name="input_measure_room">Measure my room</string>
@@ -363,7 +364,7 @@
 
     <string name="mute_db_label">−%1$d dBFS</string>
 
-    <string name="phone_adb_needed">PhoneInput needs Google's adb (about 15 MB) to talk to the phone.</string>
+    <string name="phone_adb_needed">FreeControl needs Google's adb (about 15 MB) to talk to the phone.</string>
     <string name="phone_address_example">192.168.1.20:37099</string>
     <string name="phone_allow_on">Allow on %1$s</string>
     <string name="phone_allow_screen">Tap Allow on the phone to show its screen here.</string>
@@ -376,7 +377,7 @@
     <string name="phone_control">Control</string>
     <string name="phone_control_blocked_title">You can see the phone, but not control it yet</string>
     <string name="phone_control_connected">%1$s is connected through USB or Wireless debugging, so full control works right away.</string>
-    <string name="phone_control_setup">On the phone, open PhoneInput › Screen and turn on PhoneInput control. Or set up full control, with a cable or over Wi-Fi.</string>
+    <string name="phone_control_setup">On the phone, open FreeControl › Screen and turn on FreeControl control. Or set up full control, with a cable or over Wi-Fi.</string>
     <string name="phone_denied_body">The phone chose not to share its screen.</string>
     <string name="phone_denied_title">%1$s didn't allow it</string>
     <string name="phone_fast">Fast</string>
@@ -404,10 +405,10 @@
     <string name="phone_restore">Restore</string>
     <string name="phone_rotate">Rotate</string>
     <string name="phone_setup_full_control">Set up full control</string>
-    <string name="phone_setup_intro">To show and control %1$s, turn on USB debugging or Wireless debugging on it once. Nothing new is installed: PhoneInput's own app does the work. Without debugging, the phone can share in Basic mode instead: on the phone, open Screen › Show on computer.</string>
+    <string name="phone_setup_intro">To show and control %1$s, turn on USB debugging or Wireless debugging on it once. Nothing new is installed: FreeControl's own app does the work. Without debugging, the phone can share in Basic mode instead: on the phone, open Screen › Show on computer.</string>
     <string name="phone_setup_needed">Set up needed</string>
     <string name="phone_setup_phone_control">Set up phone control</string>
-    <string name="phone_sharing_title">PhoneInput sharing</string>
+    <string name="phone_sharing_title">FreeControl sharing</string>
     <string name="phone_sharp">Sharp</string>
     <string name="phone_shortcut">%1$s (%2$s)</string>
     <string name="phone_starting_phone_screen">Starting the phone's screen…</string>
@@ -417,7 +418,7 @@
     <string name="phone_stop">Stop</string>
     <string name="phone_stopped">Stopped</string>
     <string name="phone_tap_allow">Tap Allow on the phone</string>
-    <string name="phone_title">%1$s — PhoneInput</string>
+    <string name="phone_title">%1$s — FreeControl</string>
     <string name="phone_try_again">Try again</string>
     <string name="phone_type_code">Type a code instead</string>
     <string name="phone_usb_cable">With a USB cable</string>
@@ -430,7 +431,7 @@
     <string name="phone_wifi_steps_code">1. Put the phone and this computer on the same Wi-Fi.\n2. On the phone: Developer options › turn on Wireless debugging, then tap its name to open it.\n3. Tap Pair device with pairing code and type the address and code it shows.</string>
     <string name="phone_wifi_steps_qr">1. Put the phone and this computer on the same Wi-Fi.\n2. On the phone: Developer options › turn on Wireless debugging, then tap its name to open it.\n3. Tap Pair device with QR code and scan this code.</string>
 
-    <string name="screen_accessibility_control_instructions">Without debugging, the computer can still tap and type through Accessibility › PhoneInput control.</string>
+    <string name="screen_accessibility_control_instructions">Without debugging, the computer can still tap and type through Accessibility › FreeControl control.</string>
     <string name="screen_allow_control">Allow control</string>
     <string name="screen_allowed_without_asking">Allowed without asking</string>
     <string name="screen_always_basic_mode">Always use Basic mode</string>
@@ -439,7 +440,7 @@
     <string name="screen_basic_computer_tap">Basic mode: the computer can tap, swipe and type. Android asks to record the screen each time.</string>
     <string name="screen_basic_mode">Basic mode</string>
     <string name="screen_basic_view_debugging">Basic mode: view only. For control, turn on USB or Wireless debugging below.</string>
-    <string name="screen_basic_view_phoneinput">Basic mode: view only until you turn on PhoneInput control below. Android asks to record the screen each time.</string>
+    <string name="screen_basic_view_phoneinput">Basic mode: view only until you turn on FreeControl control below. Android asks to record the screen each time.</string>
     <string name="screen_bluetooth_warning">Screens need Wi-Fi or a USB cable. Bluetooth is too slow for video.</string>
     <string name="screen_build_number_steps">Settings › About phone › tap Build number 7 times.</string>
     <string name="screen_can_control">Can control</string>
@@ -458,11 +459,11 @@
     <string name="screen_mouse_keyboard_tap_type">Its mouse and keyboard tap and type here</string>
     <string name="screen_open">Open</string>
     <string name="screen_phone_sound_computer">Phone sound on the computer</string>
-    <string name="screen_phoneinput_control">PhoneInput control</string>
+    <string name="screen_phoneinput_control">FreeControl control</string>
     <string name="screen_playing_computer_speakers">Playing on the computer's speakers</string>
-    <string name="screen_record_screen_enable_control">Android will ask to record the screen. To let the computer tap and type without USB debugging, turn on PhoneInput control (Screen page).</string>
+    <string name="screen_record_screen_enable_control">Android will ask to record the screen. To let the computer tap and type without USB debugging, turn on FreeControl control (Screen page).</string>
     <string name="screen_record_screen_next">Android will ask to record the screen next.</string>
-    <string name="screen_restricted_settings_instructions">In App info, tap ⋮ at the top right, then Allow restricted settings. Then turn on PhoneInput control.</string>
+    <string name="screen_restricted_settings_instructions">In App info, tap ⋮ at the top right, then Allow restricted settings. Then turn on FreeControl control.</string>
     <string name="screen_screen_notifications_visible">Everything on this screen will be visible there, notifications too.</string>
     <string name="screen_screen_shared">Screen shared</string>
     <string name="screen_screen_sharing_stopped">Screen sharing stopped: %1$s</string>
@@ -477,7 +478,7 @@
     <string name="screen_stop_sharing">Stop sharing</string>
     <string name="screen_switch_greyed_out">Is the switch greyed out?</string>
     <string name="screen_this_computer">this computer</string>
-    <string name="screen_turn_on_phoneinput_control">Turn on PhoneInput control</string>
+    <string name="screen_turn_on_phoneinput_control">Turn on FreeControl control</string>
     <string name="screen_usb_cable">the USB cable</string>
     <string name="screen_usb_computer">A computer on the USB cable</string>
     <string name="screen_usb_debugging">USB debugging (cable)</string>
@@ -495,15 +496,15 @@
     <string name="settings_asking_host">Asking %1$s…</string>
     <string name="settings_audio">Audio</string>
     <string name="float_title">Floating microphone</string>
-    <string name="float_summary">Hold the floating mic to record. PhoneInput holds Ctrl + Win on your computer for you.</string>
-    <string name="float_usage">Outside PhoneInput, hold the mic to speak and release to stop. Drag it to either edge to tuck it away. Hold the half-circle to speak or drag it out to expand.</string>
-    <string name="float_guide">This turns off continuous recording. Allow PhoneInput to display over other apps. On the computer, allow mouse and keyboard control so the mic can send Ctrl + Win.</string>
+    <string name="float_summary">Hold the floating mic to record. FreeControl holds Ctrl + Win on your computer for you.</string>
+    <string name="float_usage">Outside FreeControl, hold the mic to speak and release to stop. Drag it to either edge to tuck it away. Hold the half-circle to speak or drag it out to expand.</string>
+    <string name="float_guide">This turns off continuous recording. Allow FreeControl to display over other apps. On the computer, allow mouse and keyboard control so the mic can send Ctrl + Win.</string>
     <string name="float_enable">Enable</string>
     <string name="float_permissions">Overlay and background access</string>
-    <string name="float_background">If the mic disappears, exclude PhoneInput from battery optimization and allow background activity.\n\nOn Xiaomi, enable background autostart and pop-up windows in the background. Set Battery saver to No restrictions.</string>
+    <string name="float_background">If the mic disappears, exclude FreeControl from battery optimization and allow background activity.\n\nOn Xiaomi, enable background autostart and pop-up windows in the background. Set Battery saver to No restrictions.</string>
     <string name="float_battery">Battery optimization</string>
     <string name="float_app_info">App info</string>
-    <string name="settings_audio_note">Noise suppression runs inside PhoneInput, so it works on every phone. Echo cancellation and automatic gain use your phone's own effects, which some phones ignore.</string>
+    <string name="settings_audio_note">Noise suppression runs inside FreeControl, so it works on every phone. Echo cancellation and automatic gain use your phone's own effects, which some phones ignore.</string>
     <string name="settings_auto_update_summary">Check when the app opens and download on Wi-Fi</string>
     <string name="settings_automatic_gain">Automatic gain</string>
     <string name="settings_click_haptics">Vibrate on click and scroll</string>
@@ -527,8 +528,8 @@
     <string name="settings_google_play_updates">Updates come from Google Play</string>
     <string name="settings_guide_allowing">Allowing control</string>
     <string name="settings_guide_allowing_1">Allow control on the computer to use the mouse, keyboard and quick actions, including commands.</string>
-    <string name="settings_guide_allowing_2">The computer remembers your choice. You can stop it at any time from the computer's PhoneInput window.</string>
-    <string name="settings_guide_allowing_3">Linux: click Enable once and enter your password, so PhoneInput can create its virtual mouse and keyboard.</string>
+    <string name="settings_guide_allowing_2">The computer remembers your choice. You can stop it at any time from the computer's FreeControl window.</string>
+    <string name="settings_guide_allowing_3">Linux: click Enable once and enter your password, so FreeControl can create its virtual mouse and keyboard.</string>
     <string name="settings_guide_connecting">Connecting</string>
     <string name="settings_guide_connecting_1">Wi-Fi: phone and computer on the same network; the computer shows up in the list. Tap it.</string>
     <string name="settings_guide_connecting_2">Not listed? Tap Scan the QR code and scan the code shown on the computer, or Type an address.</string>
@@ -536,7 +537,7 @@
     <string name="settings_guide_connecting_4">Bluetooth: pair the phone with the computer in system settings first, then pick it under Bluetooth.</string>
     <string name="settings_guide_connecting_5">Still nothing? Allow UDP ports 5823 and 5824 in the computer's firewall.</string>
     <string name="settings_guide_good_to_know">Good to know</string>
-    <string name="settings_guide_good_to_know_1">"Update PhoneInput on the computer": the computer app is older than this one. Install the latest version.</string>
+    <string name="settings_guide_good_to_know_1">"Update FreeControl on the computer": the computer app is older than this one. Install the latest version.</string>
     <string name="settings_guide_good_to_know_2">Windows doesn't let apps control windows opened as administrator, or the sign-in screen.</string>
     <string name="settings_guide_good_to_know_3">Linux types text with a US keyboard layout; characters without a key are skipped.</string>
     <string name="settings_guide_good_to_know_4">Keep the phone on Wi-Fi 5 GHz or use USB for the smoothest pointer.</string>
@@ -545,7 +546,7 @@
     <string name="settings_guide_keyboard_3">Ctrl, Alt, Win and Shift stay pressed for the next key: tap Ctrl, then type c for Ctrl+C.</string>
     <string name="settings_guide_keyboard_4">Copy, Paste, Undo, Switch app, Lock and volume are one tap away under Shortcuts.</string>
     <string name="settings_guide_mic_1">Turn the mic on or off on Overview; the big button on Mic mutes it.</string>
-    <string name="settings_guide_mic_2">In Zoom, Discord, OBS… choose "CABLE Output (VB-Audio Virtual Cable)" on Windows or "PhoneInput Microphone" on Linux.</string>
+    <string name="settings_guide_mic_2">In Zoom, Discord, OBS… choose "CABLE Output (VB-Audio Virtual Cable)" on Windows or "FreeControl Microphone" on Linux.</string>
     <string name="settings_guide_mic_3">Switch between the phone's microphones and noise suppression in Settings.</string>
     <string name="settings_guide_mouse_1">Touchpad: move one finger to move the pointer; tap to click.</string>
     <string name="settings_guide_mouse_2">Two fingers: scroll. Two-finger tap: right click. Three-finger tap: middle click.</string>
@@ -557,9 +558,9 @@
     <string name="settings_guide_speaker_1">Turn on Speaker to hear the computer's sound on the phone.</string>
     <string name="settings_guide_speaker_2">Using the mic at the same time? Use headphones or turn on Echo cancellation in Settings.</string>
     <string name="settings_guide_started">Getting started</string>
-    <string name="settings_guide_started_1">Install PhoneInput on your computer from %1$s (Windows 10/11, or Linux .deb/.rpm).</string>
+    <string name="settings_guide_started_1">Install FreeControl on your computer from %1$s (Windows 10/11, or Linux .deb/.rpm).</string>
     <string name="settings_guide_started_2">Open it on the computer and on this phone.</string>
-    <string name="settings_guide_started_3">Windows: PhoneInput offers to install the free VB-CABLE driver it needs for the microphone. Say yes.</string>
+    <string name="settings_guide_started_3">Windows: FreeControl offers to install the free VB-CABLE driver it needs for the microphone. Say yes.</string>
     <string name="settings_guide_summary">Connecting, mic, speaker, mouse and keyboard</string>
     <string name="settings_help">Help</string>
     <string name="settings_keep_screen_on">Keep screen on</string>
@@ -591,7 +592,7 @@
     <string name="settings_ns_strong">Strong</string>
     <string name="settings_ns_strong_desc">Removes fans and background noise, best for calls</string>
     <string name="settings_ns_value">%1$s: %2$s</string>
-    <string name="settings_old_control_body">The PhoneInput there doesn't answer mouse and keyboard requests; it's too old.</string>
+    <string name="settings_old_control_body">The FreeControl there doesn't answer mouse and keyboard requests; it's too old.</string>
     <string name="settings_open_page">Open page</string>
     <string name="settings_pending_body">Click Allow on %1$s to let this phone use its mouse and keyboard.</string>
     <string name="settings_play_pause">Play/Pause</string>
@@ -609,9 +610,9 @@
     <string name="settings_show_desktop">Show desktop</string>
     <string name="settings_step_allow_body">For mouse and keyboard, click Allow on the computer the first time. On Linux, click Enable once and enter your password.</string>
     <string name="settings_step_allow_title">Allow on the computer</string>
-    <string name="settings_step_connect_body">Open PhoneInput on both. Pick the computer from the list (same Wi-Fi), scan its QR code, or use USB or Bluetooth.</string>
+    <string name="settings_step_connect_body">Open FreeControl on both. Pick the computer from the list (same Wi-Fi), scan its QR code, or use USB or Bluetooth.</string>
     <string name="settings_step_install_body">It's free, for Windows 10/11 and Linux. The phone app needs it to work.</string>
-    <string name="settings_step_install_title">Install PhoneInput on your computer</string>
+    <string name="settings_step_install_title">Install FreeControl on your computer</string>
     <string name="settings_streaming">While streaming</string>
     <string name="settings_tap_summary">Tap: left click · two-finger tap: right click</string>
     <string name="settings_tap_to_click">Tap to click</string>
@@ -619,11 +620,11 @@
     <string name="settings_ui_haptics_summary">Mute, switches, modes, slider ends, connected and connection lost</string>
     <string name="settings_unavailable_body">%1$s can't take mouse and keyboard input right now.</string>
     <string name="settings_undo">Undo</string>
-    <string name="settings_unsupported_body">The PhoneInput there is too old for mouse and keyboard.</string>
-    <string name="settings_update_host">Update PhoneInput on %1$s</string>
+    <string name="settings_unsupported_body">The FreeControl there is too old for mouse and keyboard.</string>
+    <string name="settings_update_host">Update FreeControl on %1$s</string>
     <string name="settings_updates">Updates</string>
     <string name="settings_user_guide">User guide</string>
-    <string name="settings_version">PhoneInput %1$s</string>
+    <string name="settings_version">FreeControl %1$s</string>
     <string name="settings_volume_down">Vol −</string>
     <string name="settings_volume_up">Vol +</string>
     <string name="settings_waiting_for_host">Waiting for %1$s</string>
@@ -645,18 +646,18 @@
     <string name="sharing_show">Show</string>
     <string name="sharing_view_hint">Off: it can only watch</string>
 
-    <string name="tray_controlling">PhoneInput: %1$s (live, controlling the mouse)</string>
-    <string name="tray_live">PhoneInput: %1$s (live)</string>
-    <string name="tray_muted">PhoneInput: %1$s (muted)</string>
+    <string name="tray_controlling">FreeControl: %1$s (live, controlling the mouse)</string>
+    <string name="tray_live">FreeControl: %1$s (live)</string>
+    <string name="tray_muted">FreeControl: %1$s (muted)</string>
     <string name="tray_quit">Quit</string>
-    <string name="tray_running">PhoneInput is already running. Look for its icon in the system tray.\n\nIf it isn't there, another program is using ports 5823–5825.</string>
+    <string name="tray_running">FreeControl is already running. Look for its icon in the system tray.\n\nIf it isn't there, another program is using ports 5823–5825.</string>
     <string name="tray_show">Open main window</string>
     <string name="tray_start">Start with Windows</string>
     <string name="tray_start_failed">Couldn't change the startup setting. Try again.</string>
     <string name="tray_start_settings">Open Windows startup settings…</string>
     <string name="tray_stop_control">Stop %1$s controlling the mouse</string>
     <string name="tray_stop_share">Stop sharing this screen with %1$s</string>
-    <string name="tray_waiting">PhoneInput: waiting for a device</string>
+    <string name="tray_waiting">FreeControl: waiting for a device</string>
 
     <string name="update_check">Tap to check for updates</string>
     <string name="update_checking">Checking…</string>
@@ -669,19 +670,19 @@
     <string name="update_open_releases">Open releases</string>
     <string name="update_ready_summary">Version %1$s ready to install</string>
     <string name="update_up_to_date">Up to date</string>
-    <string name="update_available">PhoneInput %1$s is available</string>
-    <string name="update_download_body">Download it now; installing takes a moment and restarts PhoneInput.</string>
-    <string name="update_downloading">Downloading PhoneInput %1$s</string>
-    <string name="update_installing">Installing PhoneInput %1$s</string>
+    <string name="update_available">FreeControl %1$s is available</string>
+    <string name="update_download_body">Download it now; installing takes a moment and restarts FreeControl.</string>
+    <string name="update_downloading">Downloading FreeControl %1$s</string>
+    <string name="update_installing">Installing FreeControl %1$s</string>
     <string name="update_installing_body">Confirm the installer prompt to continue.</string>
     <string name="update_page_body">Download it from the releases page.</string>
-    <string name="update_ready">PhoneInput %1$s is ready</string>
-    <string name="update_ready_body">Install it now. Streaming stops while PhoneInput restarts.</string>
+    <string name="update_ready">FreeControl %1$s is ready</string>
+    <string name="update_ready_body">Install it now. Streaming stops while FreeControl restarts.</string>
     <string name="update_starting">Starting…</string>
     <string name="update_version_available">Version %1$s available</string>
 
     <string name="viewer_allow_on_computer">Allow on the computer</string>
-    <string name="viewer_approval_explanation">PhoneInput on the computer asks whether this phone may see its screen. Allow only if it shows this code:</string>
+    <string name="viewer_approval_explanation">FreeControl on the computer asks whether this phone may see its screen. Allow only if it shows this code:</string>
     <string name="viewer_close_scroll_wheel">Close the scroll wheel</string>
     <string name="viewer_computer_sound_off">Computer sound off</string>
     <string name="viewer_computer_sound_on">Computer sound on</string>

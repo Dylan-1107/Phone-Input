@@ -332,7 +332,7 @@ fun ShortcutRow(modifier: Modifier = Modifier, items: List<Shortcut> = Shortcuts
     }
 }
 
-/** How long to wait for any answer before deciding the computer's PhoneInput is too old. */
+/** How long to wait for any answer before deciding the computer's FreeControl is too old. */
 private const val UNSUPPORTED_AFTER_MS = 3_000L
 
 @Composable

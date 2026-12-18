@@ -226,7 +226,7 @@ private fun SharedStrip(stream: StreamUiState) {
     }
 }
 
-/** Android's Accessibility page, where "PhoneInput control" is turned on. */
+/** Android's Accessibility page, where "FreeControl control" is turned on. */
 internal fun openAccessibilitySettings(context: android.content.Context) {
     runCatching {
         context.startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))

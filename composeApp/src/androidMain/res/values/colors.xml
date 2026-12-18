@@ -2,5 +2,5 @@
 <resources>
     <color name="pm_bg">#FF0B0E13</color>
     <color name="pm_accent">#FF2DD4A7</color>
-    <color name="ic_launcher_background">#FF2DD4A7</color>
+    <color name="ic_launcher_background">#FF000000</color>
 </resources>

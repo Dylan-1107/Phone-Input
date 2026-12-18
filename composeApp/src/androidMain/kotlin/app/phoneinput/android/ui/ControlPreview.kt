@@ -206,7 +206,7 @@ private class PreviewSession(
 
     private fun logSize() {
         if (videoSize != IntSize.Zero) {
-            Log.i("PhoneInput", "随心控预览 video=${videoSize.width}x${videoSize.height} render=${renderSize.width}x${renderSize.height}")
+            Log.i("FreeControl", "随心控预览 video=${videoSize.width}x${videoSize.height} render=${renderSize.width}x${renderSize.height}")
         }
     }
 

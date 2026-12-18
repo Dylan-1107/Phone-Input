@@ -1,7 +1,7 @@
 package app.phoneinput.protocol
 
 /**
- * PhoneInput wire protocol (UDP, big-endian header, little-endian PCM).
+ * FreeControl wire protocol (UDP, big-endian header, little-endian PCM).
  *
  * Every datagram starts with a 4-byte header: 'P' 'I' <version> <type>.
  * The phone discovers computers by broadcasting [Packet.Discover] to [DISCOVERY_PORT];
@@ -387,7 +387,7 @@ object PacketCodec {
         return w.toByteArray()
     }
 
-    /** Returns null for anything that is not a well-formed PhoneInput packet of our version. */
+    /** Returns null for anything that is not a well-formed FreeControl packet of our version. */
     fun decode(data: ByteArray, length: Int = data.size): Packet? = try {
         val r = ByteReader(data, length.coerceAtMost(data.size))
         if (r.u8() != MAGIC_0 || r.u8() != MAGIC_1 || r.u8() != PhoneInputProtocol.VERSION) {

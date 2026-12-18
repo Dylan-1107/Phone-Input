@@ -95,7 +95,7 @@ class PhoneScreenSession(
         }
         val apk = adbOut("shell", "pm", "path", ScreenWire.PACKAGE)
             ?.lines()?.firstOrNull { it.startsWith("package:") }?.removePrefix("package:")?.trim()
-            ?: throw IOException("PhoneInput isn't installed on this phone (or adb can't see it).")
+            ?: throw IOException("FreeControl isn't installed on this phone (or adb can't see it).")
         adbOut("shell", "pkill", "-f", ScreenWire.SERVER_CLASS)
         // Forwards left by an earlier run that was cut short.
         adbOut("forward", "--list")?.lines()

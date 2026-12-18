@@ -1,10 +1,10 @@
-# PhoneInput user guide
+# 随心控（FreeControl）用户指南
 
-PhoneInput turns your Android phone into your computer's **microphone, speaker, mouse and keyboard**. It has two parts that work together:
+随心控（FreeControl）把你的 Android 手机变成电脑的**麦克风、扬声器、鼠标和键盘**。它由两部分配合工作：
 
 | On your phone | On your computer |
 |---|---|
-| The **PhoneInput** Android app | The **PhoneInput** desktop app for Windows 10/11 or Linux |
+| The **随心控 / FreeControl** Android app | The **随心控 / FreeControl** desktop app for Windows 10/11 or Linux |
 
 You need both. Get the latest version of each from [Releases](https://github.com/OuO1107/Phone-Input/releases/latest).
 
@@ -13,10 +13,10 @@ You need both. Get the latest version of each from [Releases](https://github.com
 ## 1. Set up (once)
 
 1. **Install the computer app.**
-   - **Windows:** run `PhoneInput-<version>.exe` (or the `.msi`). If Windows says *"Windows protected your PC"*, click **More info → Run anyway** (the installer isn't signed yet). When PhoneInput offers to install the free **VB-CABLE** driver, say yes; it's needed for the microphone.
-   - **Linux:** install `phoneinput_<version>_amd64.deb` (Debian/Ubuntu) or `phoneinput-<version>.x86_64.rpm` (Fedora/openSUSE).
-2. **Install the phone app**: `PhoneInput-<version>.apk` (Android 8.0 or newer). When the app opens for the first time it shows you the download link for the computer app. Tap **Send link** to send it to your computer.
-3. **Open PhoneInput on both.**
+   - **Windows:** run `FreeControl-<version>.exe` (or the `.msi`). If Windows says *"Windows protected your PC"*, click **More info → Run anyway** (the installer isn't signed yet). When FreeControl offers to install the free **VB-CABLE** driver, say yes; it's needed for the microphone.
+   - **Linux:** install `freecontrol_<version>_amd64.deb` (Debian/Ubuntu) or `freecontrol-<version>.x86_64.rpm` (Fedora/openSUSE).
+2. **Install the phone app**: `FreeControl-<version>.apk` (Android 8.0 or newer). When the app opens for the first time it shows you the download link for the computer app. Tap **Send link** to send it to your computer.
+3. **Open 随心控 on both.**
 
 ## 2. Connect
 
@@ -31,7 +31,7 @@ Pick one way to connect:
 
 Once connected, the phone shows **Overview**, your control hub: switches for the microphone and speaker, buttons for the mouse and keyboard, quick shortcuts, and **Disconnect**.
 
-When you open the app again, it tries the last computer that answered. If you see **Device not found**, retry or select a different computer.
+When you open the app again, it probes your saved computers in parallel and connects to the first one that answers. It prefers the computer that last worked on the current network, then computers on the same LAN; a dead computer times out quickly and doesn't block the others. So it connects to the home computer at home and the office computer at the office without you having to interrupt it. If you see **Device not found**, retry or select a different computer.
 
 Hold any of the six **Quick actions** to edit its name, icon and action. You can open a program by full path, run a command, send a shortcut, type text or open an HTTP or HTTPS link. The computer must allow input control. A check mark means the computer reported success. If a reply times out, check the computer before repeating an action.
 
@@ -42,7 +42,7 @@ To see the computer screen on your phone, check the codes and click **Allow** on
 - Turn the mic on or off on **Overview**. On the **Mic** screen, the big button mutes and unmutes.
 - In your call or recording app (Zoom, Teams, Discord, OBS…), pick this microphone:
   - **Windows:** *CABLE Output (VB-Audio Virtual Cable)*
-  - **Linux:** *PhoneInput Microphone*
+  - **Linux:** *FreeControl Microphone*
 - Choose which of the phone's microphones to use and how much background noise to remove in **Settings › Audio**.
 
 ## 4. Speaker
@@ -53,7 +53,7 @@ Turn on **Speaker** to hear the computer's sound on the phone. If you also use t
 
 The first time you open **Mouse** or **Keyboard**, the computer asks whether this phone may control it. Click **Allow** on the computer. It remembers the phone next time.
 
-**Linux only:** the first time, the computer app shows **Enable**. Click it and enter your password, so PhoneInput can create its virtual mouse and keyboard.
+**Linux only:** the first time, the computer app shows **Enable**. Click it and enter your password, so FreeControl can create its virtual mouse and keyboard.
 
 ### Touchpad
 
@@ -113,14 +113,14 @@ The **scroll wheel** (the ridged strip beside the touchpad) also clicks softly f
 | Problem | Try |
 |---|---|
 | The computer doesn't appear on Wi-Fi | Same network? Allow UDP ports **5823** and **5824** in the computer's firewall, or use **Scan the QR code** or USB. |
-| "Update PhoneInput on the computer" | The computer app is older than the phone app. Install the latest from Releases. |
-| "Waiting for …" on Mouse / Keyboard | Click **Allow** in the PhoneInput window on the computer. |
+| "Update 随心控 on the computer" | The computer app is older than the phone app. Install the latest from Releases. |
+| "Waiting for …" on Mouse / Keyboard | Click **Allow** in the 随心控 window on the computer. |
 | "Not allowed" | You clicked *Don't allow*. Tap **Ask again** on the phone and click **Allow** on the computer. |
 | Mouse doesn't work in some windows (Windows) | Windows doesn't let apps control windows opened *as administrator*, or the sign-in screen. |
 | Odd characters when typing (Linux) | Linux text is typed with a US keyboard layout; characters without a key are skipped. |
 | Pointer feels jumpy | Use 5 GHz Wi-Fi or USB. |
-| Others can't hear me | In the call app, choose the PhoneInput microphone (see section 3). Check you're not muted. |
+| Others can't hear me | In the call app, choose the FreeControl microphone (see section 3). Check you're not muted. |
 
-To stop a phone from controlling the computer, click **Stop** on its control card in the computer's PhoneInput window.
+To stop a phone from controlling the computer, click **Stop** on its control card in the computer's 随心控 window.
 
 Found a bug? [Open an issue](https://github.com/Dr-At0mic/Phone-Input/issues).

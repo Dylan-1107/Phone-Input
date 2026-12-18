@@ -14,9 +14,10 @@ object Autostart {
     const val TRAY_ARG = "--tray"
 
     // 只登记安装包的启动器。开发环境没有启动器，商店版由系统管理 StartupTask。
+    // 注册表值名沿用 PhoneInput，保证旧版设置能无缝迁移；命令本身会改写为新的 FreeControl.exe。
     private val entry = if (HostInfo.os == HostOs.Windows && DesktopInstaller.currentVersion != null && !StorePackage.isPackaged) {
         ProcessHandle.current().info().command().orElse(null)
-            ?.takeIf { it.endsWith("\\PhoneInput.exe", ignoreCase = true) }
+            ?.takeIf { it.endsWith("\\FreeControl.exe", ignoreCase = true) || it.endsWith("\\PhoneInput.exe", ignoreCase = true) }
             ?.let { RunEntry(it, """Software\Microsoft\Windows\CurrentVersion\Run""", "PhoneInput") }
     } else null
 
@@ -37,7 +38,9 @@ internal class RunEntry(exe: String, key: String, name: String) {
         val existing = read() ?: return false
         // 已启用时随安装位置迁移。没有记录的用户不自动开启。
         if (existing.equals(command, ignoreCase = true)) return true
-        return existing.endsWith("\\PhoneInput.exe\" ${Autostart.TRAY_ARG}", ignoreCase = true) && setEnabled(true)
+        val sameLauncher = existing.endsWith("\\FreeControl.exe\" ${Autostart.TRAY_ARG}", ignoreCase = true) ||
+            existing.endsWith("\\PhoneInput.exe\" ${Autostart.TRAY_ARG}", ignoreCase = true)
+        return sameLauncher && setEnabled(true)
     }
 
     fun read(): String? {
