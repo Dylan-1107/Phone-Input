@@ -93,6 +93,33 @@ class StreamServerTest {
     }
 
     @Test
+    fun listenerRestartDropsUdpSessionsBeforeNewSocketAcceptsHello() {
+        val server = startServer()
+        val phone = phone(server)
+        assertEquals(Packet.HelloAck(77, true), phone.hello(77, "Restart test"))
+        assertEquals(Packet.State(77, true), phone.receiveState())
+        assertEquals(1, server.snapshot.value.connected.size)
+
+        val restartField = StreamServer::class.java.getDeclaredField("listener").apply { isAccessible = true }
+        val listener = restartField.get(server)
+        val workerField = listener.javaClass.getDeclaredField("worker").apply { isAccessible = true }
+        val deadWorker = Thread {}.apply { start(); join() }
+        workerField.set(listener, deadWorker)
+        val serverSocketField = listener.javaClass.getDeclaredField("socket").apply { isAccessible = true }
+        (serverSocketField.get(listener) as DatagramSocket).close()
+        serverSocketField.set(listener, null)
+        assertTrue(server.checkHealth() == null)
+        waitFor { server.snapshot.value.connected.isEmpty() }
+        waitFor { runCatching { server.checkHealth() }.getOrNull() == null }
+
+        assertTrue(server.boundPort > 0)
+        val newPhone = phone(server)
+        assertEquals(Packet.HelloAck(78, true), newPhone.hello(78, "Restart test after recover"))
+        assertEquals(Packet.State(78, true), newPhone.receiveState())
+        assertEquals(1, server.snapshot.value.connected.size)
+    }
+
+    @Test
     fun viewerTrustIsNegotiatedOnlyWithNewPhones() {
         val server = startServer()
         val phone = phone(server)

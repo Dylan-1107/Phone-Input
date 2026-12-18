@@ -5,14 +5,10 @@ import app.phoneinput.protocol.HostOs
 import app.phoneinput.protocol.Packet
 import app.phoneinput.protocol.PacketCodec
 import app.phoneinput.protocol.PhoneInputProtocol
-import java.io.IOException
 import java.net.DatagramPacket
-import java.net.DatagramSocket
 import java.net.Inet4Address
-import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.SocketException
-import kotlin.concurrent.thread
 
 /** Answers phones' broadcast Discover probes so this computer shows up in their list. */
 class DiscoveryResponder(
@@ -21,54 +17,31 @@ class DiscoveryResponder(
     private val audioPort: () -> Int,
     private val listenPort: Int = PhoneInputProtocol.DISCOVERY_PORT,
 ) : AutoCloseable {
-    private var socket: DatagramSocket? = null
     private val loggedPeers = HashSet<String>()
-
-    val boundPort: Int get() = socket?.localPort ?: -1
-
-    /** Binds the discovery port exclusively (see StreamServer.bind). */
-    fun bind() {
-        socket = DatagramSocket(null).apply {
-            reuseAddress = false
-            broadcast = true
-            bind(InetSocketAddress(listenPort))
-        }
-        Log.i("Discovery bound to UDP $boundPort")
-    }
-
-    fun start() {
-        if (socket == null) bind()
-        val s = socket!!
-        thread(name = "pm-discovery", isDaemon = true) {
-            val buf = ByteArray(PhoneInputProtocol.MAX_PACKET_BYTES)
-            val dp = DatagramPacket(buf, buf.size)
-            while (!s.isClosed) {
-                try {
-                    dp.length = buf.size
-                    s.receive(dp)
-                    val probe = PacketCodec.decode(buf, dp.length) as? Packet.Discover ?: continue
-                    val port = audioPort()
-                    if (port !in 1..65535) {
-                        Log.w("Discovery from ${dp.socketAddress} ignored: audio server not running")
-                        continue
+    private val listener = UdpListener("discovery", listenPort, onRestart = { synchronized(loggedPeers) { loggedPeers.clear() } }) { socket, dp ->
+        if (OfficeAccess.allowsDiscovery(dp.address)) {
+            val probe = PacketCodec.decode(dp.data, dp.length) as? Packet.Discover
+            if (probe != null) {
+                val port = audioPort()
+                if (port !in 1..65535) {
+                    Log.w("Discovery from ${dp.socketAddress} ignored: audio server not running")
+                } else {
+                    val firstSeen = synchronized(loggedPeers) {
+                        if (loggedPeers.size >= 64) false else loggedPeers.add(dp.address.hostAddress)
                     }
-                    if (loggedPeers.add(dp.address.hostAddress)) Log.i("Discovered by ${dp.socketAddress}")
+                    if (firstSeen) Log.i("Discovered by ${dp.socketAddress}")
                     val reply = PacketCodec.encode(Packet.Announce(probe.nonce, port, os, name))
-                    s.send(DatagramPacket(reply, reply.size, dp.socketAddress))
-                } catch (e: SocketException) {
-                    if (s.isClosed) break
-                } catch (e: IOException) {
-                    Log.w("Discovery error", e)
-                } catch (e: RuntimeException) {
-                    Log.e("Discovery error", e)
+                    socket.send(DatagramPacket(reply, reply.size, dp.socketAddress))
                 }
             }
         }
     }
 
-    override fun close() {
-        socket?.close()
-    }
+    val boundPort: Int get() = listener.boundPort
+    fun bind() = listener.bind()
+    fun start() = listener.start()
+    fun checkHealth(): String? = listener.checkHealth()
+    override fun close() = listener.close()
 }
 
 object HostInfo {

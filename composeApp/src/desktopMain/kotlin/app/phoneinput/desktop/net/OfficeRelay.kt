@@ -20,9 +20,63 @@ import java.util.concurrent.Semaphore
 import kotlin.concurrent.thread
 
 internal object OfficeAccess {
-    private val peers = System.getProperty("phoneinput.peers")?.split(',')?.toSet()
-    val discovery get() = peers == null
-    fun allows(address: InetAddress) = peers == null || address.hostAddress in peers
+    private val peers = System.getProperty("phoneinput.peers")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet()
+    private var refreshAt = 0L
+    private var localNetworks = emptyList<Pair<InetAddress, Int>>()
+    private val rejected = HashSet<String>()
+
+    // 远程白名单不能关闭本地发现；DHCP 换地址的手机仍走物理网卡直连网段。
+    val discovery get() = true
+
+    @Synchronized fun allows(address: InetAddress): Boolean {
+        return allows(address, includeLocalSubnet = false)
+    }
+
+    @Synchronized fun allowsDiscovery(address: InetAddress): Boolean {
+        return allows(address, includeLocalSubnet = true)
+    }
+
+    private fun allows(address: InetAddress, includeLocalSubnet: Boolean): Boolean {
+        if (peers == null || address.isLoopbackAddress || address.hostAddress in peers) return true
+        val now = System.nanoTime() / 1_000_000
+        if (now >= refreshAt || localNetworks.isEmpty()) {
+            val lan = HostInfo.lanAddresses().toSet()
+            localNetworks = runCatching {
+                java.net.NetworkInterface.getNetworkInterfaces().toList()
+                    .flatMap { it.interfaceAddresses }
+                    .filter { it.address.hostAddress in lan }
+                    .map { it.address to it.networkPrefixLength.toInt() }
+            }.getOrDefault(emptyList())
+            refreshAt = now + 10_000
+        }
+        if (localNetworks.any { (local, prefix) -> sameSubnet(address, local, prefix) }) {
+            if (includeLocalSubnet) return true
+            if (includeLocalSubnet) {
+                if (rejected.size < 32 && rejected.add("local:${address.hostAddress}")) {
+                    Log.w("拒绝未授权的局域网音频/控制来源 ${address.hostAddress}：仅允许发现广播，不自动授予音频或控制权限")
+                }
+                return false
+            }
+            if (rejected.size < 32 && rejected.add(address.hostAddress)) {
+                Log.w("拒绝非局域网来源 ${address.hostAddress}：phoneinput.peers 远程白名单未包含此地址")
+            }
+            return false
+        }
+        if (rejected.size < 32 && rejected.add(address.hostAddress)) {
+            Log.w("拒绝非局域网来源 ${address.hostAddress}：phoneinput.peers 远程白名单未包含此地址")
+        }
+        return false
+    }
+
+    internal fun sameSubnet(peer: InetAddress, local: InetAddress, prefix: Int): Boolean {
+        if (peer !is Inet4Address || local !is Inet4Address || prefix !in 1..32) return false
+        return peer.address.indices.all { i ->
+            val bits = (prefix - i * 8).coerceIn(0, 8)
+            val mask = (0xff shl (8 - bits)) and 0xff
+            (peer.address[i].toInt() and mask) == (local.address[i].toInt() and mask)
+        }
+    }
+
 }
 
 internal class OfficeRelay(private val local: InetAddress, private val office: InetAddress) : AutoCloseable {

@@ -147,10 +147,24 @@ class StreamServer(
     /** The device the user picked last; it becomes active again whenever it reconnects. */
     @Volatile
     private var preferredKey: String? = null
-    private var socket: DatagramSocket? = null
+    private val listener = UdpListener("stream-server", listenPort, priority = Thread.MAX_PRIORITY, onRestart = ::dropUdpSessions) { socket, packet ->
+        if (OfficeAccess.allows(packet.address)) {
+            PacketCodec.decode(packet.data, packet.length)?.let {
+                handle(it, UdpPeer(packet.socketAddress as InetSocketAddress, socket))
+            }
+        }
+    }
     private var usbServer: ServerSocket? = null
 
-    val boundPort: Int get() = socket?.localPort ?: -1
+    val boundPort: Int get() = listener.boundPort
+    fun checkHealth(): String? = listener.checkHealth()
+
+    private fun dropUdpSessions() {
+        synchronized(lock) {
+            sessions.values.filter { it.peer is UdpPeer }.toList().forEach { remove(it, "UDP listener restarted") }
+        }
+    }
+
     val usbBoundPort: Int get() = usbServer?.localPort ?: -1
 
     val hasActiveSession: Boolean get() = activeId != null
@@ -160,11 +174,7 @@ class StreamServer(
      * port and the OS then hands each datagram to only one of them. Throws BindException if taken.
      */
     fun bind() {
-        socket = DatagramSocket(null).apply {
-            reuseAddress = false
-            bind(InetSocketAddress(listenPort))
-        }
-        Log.i("Audio server bound to UDP $boundPort")
+        listener.bind()
         if (usbPort != null) {
             // Loopback only: USB phones arrive through adb reverse, never from the network.
             usbServer = ServerSocket().apply {
@@ -176,10 +186,8 @@ class StreamServer(
     }
 
     fun start() {
-        if (socket == null) bind()
-        val s = socket!!
-        // Max priority: mouse input is injected straight from this thread.
-        thread(name = "pm-stream-server", isDaemon = true, priority = Thread.MAX_PRIORITY) { receiveLoop(s) }
+        if (boundPort < 0) bind()
+        listener.start()
         usbServer?.let { server -> thread(name = "pm-usb-accept", isDaemon = true) { acceptLoop(server) } }
     }
 
@@ -226,27 +234,6 @@ class StreamServer(
             synchronized(lock) { sessions.values.filter { it.peer === peer }.forEach { remove(it, "disconnected ($kind closed)") } }
             Log.i("$kind connection closed")
         }
-    }
-
-    private fun receiveLoop(s: DatagramSocket) {
-        val buf = ByteArray(PhoneInputProtocol.MAX_PACKET_BYTES)
-        val dp = DatagramPacket(buf, buf.size)
-        while (!s.isClosed) {
-            try {
-                dp.length = buf.size
-                s.receive(dp)
-                if (!OfficeAccess.allows(dp.address)) continue
-                val packet = PacketCodec.decode(buf, dp.length) ?: continue
-                handle(packet, UdpPeer(dp.socketAddress as InetSocketAddress, s))
-            } catch (e: SocketException) {
-                if (s.isClosed) break
-            } catch (e: IOException) {
-                Log.w("Audio receive error", e) // transient; keep serving
-            } catch (e: RuntimeException) {
-                Log.e("Bad packet handling; keep serving", e)
-            }
-        }
-        Log.i("Audio server stopped")
     }
 
     internal fun handle(packet: Packet, from: Peer) {
@@ -627,7 +614,7 @@ class StreamServer(
     override fun close() {
         synchronized(lock) { sessions.keys.toList() }.forEach(::disconnect)
         quickScope.cancel()
-        socket?.close()
+        listener.close()
         usbServer?.close()
     }
 

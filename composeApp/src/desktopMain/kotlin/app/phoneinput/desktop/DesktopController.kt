@@ -303,7 +303,8 @@ class DesktopController : AutoCloseable {
                 val bad = (now.concealed - last.concealed) + (now.dropped - last.dropped)
                 last = now
                 val loss = if (good + bad > 0) 100f * bad / (good + bad) else 0f
-                _state.update { it.copy(bufferMs = server.bufferedMs(), lossPercent = loss) }
+                val networkError = listOfNotNull(server.checkHealth(), discovery.checkHealth()).joinToString("；").ifEmpty { null }
+                _state.update { it.copy(bufferMs = server.bufferedMs(), lossPercent = loss, serverError = networkError) }
                 if (++tick % 10 == 0) _state.update { it.copy(addresses = HostInfo.lanAddresses()) }
             }
         }
