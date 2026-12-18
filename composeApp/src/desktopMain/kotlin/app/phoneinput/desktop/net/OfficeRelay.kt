@@ -37,7 +37,9 @@ internal object OfficeAccess {
     }
 
     private fun allows(address: InetAddress, includeLocalSubnet: Boolean): Boolean {
-        if (peers == null || address.isLoopbackAddress || address.hostAddress in peers) return true
+        if (isExplicitlyAllowed(address, peers)) return true
+        // Loopback 仅供发现探测使用，绝不绕过 UDP 音频/控制的精确 peers 白名单。
+        if (includeLocalSubnet && address.isLoopbackAddress) return true
         val now = System.nanoTime() / 1_000_000
         if (now >= refreshAt || localNetworks.isEmpty()) {
             val lan = HostInfo.lanAddresses().toSet()
@@ -49,24 +51,22 @@ internal object OfficeAccess {
             }.getOrDefault(emptyList())
             refreshAt = now + 10_000
         }
-        if (localNetworks.any { (local, prefix) -> sameSubnet(address, local, prefix) }) {
-            if (includeLocalSubnet) return true
-            if (includeLocalSubnet) {
-                if (rejected.size < 32 && rejected.add("local:${address.hostAddress}")) {
-                    Log.w("拒绝未授权的局域网音频/控制来源 ${address.hostAddress}：仅允许发现广播，不自动授予音频或控制权限")
-                }
-                return false
+        if (includeLocalSubnet && localNetworks.any { (local, prefix) -> sameSubnet(address, local, prefix) }) return true
+
+        val isLocalNetwork = localNetworks.any { (local, prefix) -> sameSubnet(address, local, prefix) }
+        val key = (if (isLocalNetwork) "local:" else "remote:") + address.hostAddress
+        if (rejected.size < 32 && rejected.add(key)) {
+            if (isLocalNetwork) {
+                Log.w("拒绝未授权的局域网音频/控制来源 ${address.hostAddress}：仅允许发现广播，不自动授予音频或控制权限")
+            } else {
+                Log.w("拒绝非白名单来源 ${address.hostAddress}：phoneinput.peers 未包含此地址")
             }
-            if (rejected.size < 32 && rejected.add(address.hostAddress)) {
-                Log.w("拒绝非局域网来源 ${address.hostAddress}：phoneinput.peers 远程白名单未包含此地址")
-            }
-            return false
-        }
-        if (rejected.size < 32 && rejected.add(address.hostAddress)) {
-            Log.w("拒绝非局域网来源 ${address.hostAddress}：phoneinput.peers 远程白名单未包含此地址")
         }
         return false
     }
+
+    internal fun isExplicitlyAllowed(address: InetAddress, allowlist: Set<String>?): Boolean =
+        allowlist == null || address.hostAddress in allowlist
 
     internal fun sameSubnet(peer: InetAddress, local: InetAddress, prefix: Int): Boolean {
         if (peer !is Inet4Address || local !is Inet4Address || prefix !in 1..32) return false
