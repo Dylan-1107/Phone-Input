@@ -5,6 +5,13 @@ import app.phoneinput.ui.components.rise
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -51,6 +58,8 @@ import app.phoneinput.protocol.Keys
 import app.phoneinput.protocol.Mods
 import app.phoneinput.ui.icons.PmIcons
 import app.phoneinput.ui.theme.PmColors
+import app.phoneinput.generated.resources.*
+import org.jetbrains.compose.resources.stringResource
 
 /**
  * Typed text reaches the computer through a hidden "zero-width space" at the start of the field:
@@ -67,7 +76,12 @@ private fun sentinelValue() = TextFieldValue(SENTINEL, TextRange(1))
 
 @Composable
 fun KeyboardScreen(stream: StreamUiState, settings: AppSettings, wide: Boolean, onBack: (() -> Unit)?) {
-    val live by settings.liveTyping.state.collectAsState()
+    KeyboardPanel(stream, settings, wide, onBack, onVoice = null)
+}
+
+@Composable
+internal fun KeyboardPanel(stream: StreamUiState, settings: AppSettings, wide: Boolean, onBack: (() -> Unit)?, onVoice: (() -> Unit)?) {
+    val live = onVoice != null || settings.liveTyping.state.collectAsState().value
     val haptics by settings.keyHaptics.state.collectAsState()
     val view = LocalView.current
     var mods by remember { mutableIntStateOf(0) }
@@ -147,54 +161,86 @@ fun KeyboardScreen(stream: StreamUiState, settings: AppSettings, wide: Boolean, 
         mods = 0
     }
 
+    @Composable
+    fun typingField(modifier: Modifier) {
+        Box(modifier, contentAlignment = Alignment.CenterStart) {
+            if (field.text.removePrefix(SENTINEL).isEmpty()) {
+                Text(if (onVoice != null) "实时输入" else stringResource(if (live) Res.string.input_type_live_hint else Res.string.input_type_enter_hint),
+                    color = if (onVoice != null) PmColors.Text else PmColors.TextFaint, fontSize = 15.sp)
+            }
+            BasicTextField(
+                value = field, onValueChange = ::onChange,
+                textStyle = TextStyle(color = PmColors.Text, fontSize = 16.sp, shadow = if (onVoice != null) ControlShadow else null),
+                cursorBrush = SolidColor(PmColors.Iris), singleLine = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None,
+                    autoCorrectEnabled = !live, imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { enter() }, onDone = { enter() }, onGo = { enter() }),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus),
+            )
+        }
+    }
+
+    if (onVoice != null) {
+        val visible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            typingField(Modifier.fillMaxWidth().height(48.dp).background(ControlCard, Capsule).border(1.dp, ControlLine, Capsule)
+                .clip(Capsule).clickable { focus.requestFocus(); ime?.show() }.padding(horizontal = 16.dp))
+            if (!wide) {
+                if (!visible) TouchpadSurface(settings, Modifier.weight(1f).fillMaxWidth(), surface = ControlCard, outline = ControlLine)
+                else androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+            }
+            val keys = if (fn) Modifier.horizontalScroll(rememberScrollState()) else Modifier
+            Row(Modifier.fillMaxWidth().then(keys), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                @Composable
+                fun button(label: String, bit: Int = 0, active: Boolean = mods and bit != 0, click: () -> Unit = { toggleMod(bit) }) {
+                    val shape = RoundedCornerShape(14.dp)
+                    val width = if (fn) Modifier.width(56.dp) else Modifier.weight(1f)
+                    Box(width.height(48.dp).clip(shape).background(if (active) PmColors.Iris.copy(alpha = .5f) else ControlCard)
+                        .border(1.dp, ControlLine, shape).clickable(onClick = click), contentAlignment = Alignment.Center) {
+                        Text(label, fontSize = 13.sp, textAlign = TextAlign.Center, maxLines = 1,
+                            color = PmColors.Text)
+                    }
+                }
+                if (fn) {
+                    button("Fn", active = true) { fn = false }
+                    (1..12).forEach { n -> button("F$n") { key(Keys.function(n)); fn = false } }
+                    return@Row
+                }
+                button("Esc") { key(Keys.ESCAPE) }
+                button("Tab") { key(Keys.TAB) }
+                button("Ctrl", Mods.CTRL)
+                button("Alt", Mods.ALT)
+                button("Win", Mods.META)
+                button("Shift", Mods.SHIFT)
+                button("Fn") { fn = true }
+            }
+        }
+        return
+    }
+
     BoxWithConstraints(Modifier.fillMaxSize()) {
-    // Landscape phone with the system keyboard up: only the field and one row of PC keys fit.
     val tight = maxHeight < 300.dp
-    Column(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = if (tight) 2.dp else 4.dp, bottom = if (tight) 2.dp else 8.dp), verticalArrangement = Arrangement.spacedBy(if (tight) 4.dp else 8.dp)) {
-        if (!tight) ScreenHeader("Keyboard", onBack = onBack) {
+    val side = 16.dp
+    Column(Modifier.fillMaxSize().padding(start = side, end = side, top = if (tight) 2.dp else 4.dp, bottom = if (tight) 2.dp else 8.dp), verticalArrangement = Arrangement.spacedBy(if (tight) 4.dp else 8.dp)) {
+        if (!tight) ScreenHeader(stringResource(Res.string.common_keyboard), onBack = onBack) {
             KeyChip(
-                if (live) "Live" else "On Enter",
+                if (live) stringResource(Res.string.input_live) else stringResource(Res.string.input_on_enter),
                 onClick = { settings.liveTyping.set(!live) },
                 active = live,
                 height = 36.dp,
-                description = if (live) "Typing mode: live, each key is sent as you type" else "Typing mode: the line is sent when you press Enter",
+                description = stringResource(if (live) Res.string.input_typing_live else Res.string.input_typing_enter),
             )
         }
         ControlGate(stream, Modifier.weight(1f).fillMaxWidth().rise(0)) {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = if (tight) 44.dp else 52.dp)
-                        .clip(RoundedCornerShape(PmRadius.Control))
-                        .background(PmColors.Surface)
-                        .border(1.dp, PmColors.IrisLine, RoundedCornerShape(PmRadius.Control))
-                        .padding(horizontal = 14.dp, vertical = if (tight) 8.dp else 12.dp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    val shown = field.text.removePrefix(SENTINEL)
-                    if (shown.isEmpty()) {
-                        Text(if (live) "Type here: keys go to the computer as you type" else "Type a line, then press Enter to send it", color = PmColors.TextFaint, fontSize = 15.sp)
-                    }
-                    BasicTextField(
-                        value = field,
-                        onValueChange = ::onChange,
-                        textStyle = TextStyle(color = PmColors.Text, fontSize = 16.sp),
-                        cursorBrush = SolidColor(PmColors.Iris),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(
-                            capitalization = KeyboardCapitalization.None,
-                            autoCorrectEnabled = !live,
-                            imeAction = ImeAction.Send,
-                        ),
-                        keyboardActions = KeyboardActions(onSend = { enter() }, onDone = { enter() }, onGo = { enter() }),
-                        modifier = Modifier.fillMaxWidth().focusRequester(focus),
-                    )
-                }
+                typingField(Modifier.fillMaxWidth().heightIn(min = if (tight) 44.dp else 52.dp)
+                    .clip(RoundedCornerShape(PmRadius.Control)).background(PmColors.Surface)
+                    .border(1.dp, PmColors.IrisLine, RoundedCornerShape(PmRadius.Control))
+                    .padding(horizontal = 14.dp, vertical = if (tight) 8.dp else 12.dp))
                 if (!tight) ShortcutRow()
                 if (!tight) BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                     if (maxHeight >= 96.dp) {
-                        TouchpadSurface(settings, Modifier.fillMaxSize(), hint = if (maxHeight >= 160.dp) "Touchpad" else null)
+                        TouchpadSurface(settings, Modifier.fillMaxSize(), hint = if (maxHeight >= 160.dp) stringResource(Res.string.input_touchpad) else null)
                     }
                 }
                 if (fn && (!wide || tight)) {
@@ -207,24 +253,24 @@ fun KeyboardScreen(stream: StreamUiState, settings: AppSettings, wide: Boolean, 
                     KeyChip("Shift", { toggleMod(Mods.SHIFT) }, active = mods and Mods.SHIFT != 0)
                 }
                 val arrows: @Composable RowScope.() -> Unit = {
-                    KeyChip("", { key(Keys.LEFT) }, icon = PmIcons.ChevronLeft, description = "Left")
-                    KeyChip("", { key(Keys.UP) }, icon = PmIcons.ChevronUp, description = "Up")
-                    KeyChip("", { key(Keys.DOWN) }, icon = PmIcons.ChevronDown, description = "Down")
-                    KeyChip("", { key(Keys.RIGHT) }, icon = PmIcons.Chevron, description = "Right")
+                    KeyChip("", { key(Keys.LEFT) }, icon = PmIcons.ChevronLeft, description = stringResource(Res.string.kmf_left))
+                    KeyChip("", { key(Keys.UP) }, icon = PmIcons.ChevronUp, description = stringResource(Res.string.common_up))
+                    KeyChip("", { key(Keys.DOWN) }, icon = PmIcons.ChevronDown, description = stringResource(Res.string.common_down))
+                    KeyChip("", { key(Keys.RIGHT) }, icon = PmIcons.Chevron, description = stringResource(Res.string.kmf_right))
                 }
                 val nav: @Composable RowScope.() -> Unit = {
-                    KeyChip("Home", { key(Keys.HOME) })
-                    KeyChip("End", { key(Keys.END) })
-                    KeyChip("PgUp", { key(Keys.PAGE_UP) }, description = "Page up")
-                    KeyChip("PgDn", { key(Keys.PAGE_DOWN) }, description = "Page down")
+                    KeyChip("Home", { key(Keys.HOME) }, description = stringResource(Res.string.key_home))
+                    KeyChip("End", { key(Keys.END) }, description = stringResource(Res.string.key_end))
+                    KeyChip("PgUp", { key(Keys.PAGE_UP) }, description = stringResource(Res.string.key_page_up))
+                    KeyChip("PgDn", { key(Keys.PAGE_DOWN) }, description = stringResource(Res.string.key_page_down))
                 }
                 if (wide && !tight) {
                     KeyRow {
                         KeyChip("Esc", { key(Keys.ESCAPE) })
                         KeyChip("Tab", { key(Keys.TAB) })
                         (1..12).forEach { n -> KeyChip("F$n", { key(Keys.function(n)) }) }
-                        KeyChip("Del", { key(Keys.DELETE) }, description = "Delete")
-                        KeyChip("Bksp", { key(Keys.BACKSPACE) }, description = "Backspace")
+                        KeyChip("Del", { key(Keys.DELETE) }, description = stringResource(Res.string.key_delete))
+                        KeyChip("Bksp", { key(Keys.BACKSPACE) }, description = stringResource(Res.string.common_backspace))
                     }
                     KeyRow {
                         modKeys()
@@ -237,11 +283,11 @@ fun KeyboardScreen(stream: StreamUiState, settings: AppSettings, wide: Boolean, 
                         KeyChip("Esc", { key(Keys.ESCAPE) })
                         KeyChip("Tab", { key(Keys.TAB) })
                         modKeys()
-                        KeyChip("Fn", { fn = !fn }, active = fn, description = if (fn) "Hide F1 to F12" else "Show F1 to F12")
+                        KeyChip("Fn", { fn = !fn }, active = fn, description = stringResource(if (fn) Res.string.input_hide_fn else Res.string.input_show_fn))
                         arrows()
                         nav()
-                        KeyChip("Del", { key(Keys.DELETE) }, description = "Delete")
-                        KeyChip("Bksp", { key(Keys.BACKSPACE) }, description = "Backspace")
+                        KeyChip("Del", { key(Keys.DELETE) }, description = stringResource(Res.string.key_delete))
+                        KeyChip("Bksp", { key(Keys.BACKSPACE) }, description = stringResource(Res.string.common_backspace))
                         KeyChip("Enter", ::enter)
                     }
                 }

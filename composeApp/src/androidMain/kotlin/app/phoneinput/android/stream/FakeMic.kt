@@ -32,7 +32,7 @@ object FakeMic {
                 stamp = s
                 pcm = if (s == 0L) null else runCatching { load(f) }.getOrNull()
                 pos = 0
-                Log.i("PhoneInput", if (pcm == null) "Fake mic off" else "Fake mic: ${f.name}, ${pcm!!.size / 48} ms")
+                Log.i("FreeControl", if (pcm == null) "Fake mic off" else "Fake mic: ${f.name}, ${pcm!!.size / 48} ms")
             }
         }
         val data = pcm ?: return

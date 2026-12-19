@@ -5,7 +5,9 @@ import app.phoneinput.protocol.InputAccess
 import android.content.Context
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
+import app.phoneinput.R
 import app.phoneinput.android.Host
+import app.phoneinput.android.afterDisconnect
 import app.phoneinput.audio.AudioLevels
 import app.phoneinput.protocol.Codec
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +36,10 @@ data class StreamUiState(
     val startedAtMs: Long = 0L,
     /** Why the last session ended, shown on the Connect screen. */
     val lastError: String? = null,
+    /** 启动或点重试发起的会话，失败时连接页只显示统一提示。 */
+    val automatic: Boolean = false,
+    val deviceNotFound: Boolean = false,
+    val viewerTrust: Boolean = false,
     /** The microphone is captured and sent (off: connected for speaker / mouse / keyboard only). */
     val micOn: Boolean = true,
     /** Mouse and keyboard: the computer's answer, null until asked. */
@@ -73,9 +79,15 @@ data class StreamUiState(
     val phoneSoundOn: Boolean = false,
     /** Why the phone's sound isn't playing on the computer, if it failed. */
     val phoneSoundMessage: String? = null,
-    /** Basic mode: "PhoneInput control" is on in Accessibility settings, so the computer's input works. */
+    /** Basic mode: "FreeControl control" is on in Accessibility settings, so the computer's input works. */
     val basicControlReady: Boolean = true,
+    /** 整合页（含键盘模式）只在按住时录音，与常录开关一起原子切换。 */
+    internal val pageActive: Boolean = false,
 )
+
+/** 退出时不恢复旧的常录状态，用户可在旧页明确重新开启。 */
+internal fun StreamUiState.withPageActive(active: Boolean): StreamUiState =
+    if (pageActive == active) this else copy(pageActive = active, micOn = false, muted = false)
 
 enum class ProjectionPurpose { Screen, Sound }
 
@@ -95,12 +107,25 @@ object StreamController {
 
     val isStreaming: Boolean get() = _state.value.link != LinkState.Idle
 
-    fun start(context: Context, host: Host, micOn: Boolean = true, speaker: Boolean = false) {
-        _state.value = StreamUiState(link = LinkState.Connecting, host = host, startedAtMs = System.currentTimeMillis(), micOn = micOn, speaker = speaker)
-        ContextCompat.startForegroundService(context, StreamService.startIntent(context, host))
+    fun start(context: Context, host: Host, micOn: Boolean = true, speaker: Boolean = false, automatic: Boolean = false) {
+        _state.update {
+            StreamUiState(
+                link = LinkState.Connecting, host = host, startedAtMs = System.currentTimeMillis(),
+                micOn = micOn && !it.pageActive, speaker = speaker, automatic = automatic, pageActive = it.pageActive,
+            )
+        }
+        // 在权限检查与启动服务之间，系统仍可能收回前台启动资格。
+        try {
+            ContextCompat.startForegroundService(context, StreamService.startIntent(context, host))
+        } catch (_: SecurityException) {
+            finished(context.getString(R.string.mic_permission))
+        } catch (_: IllegalStateException) {
+            finished(context.getString(R.string.stream_stopped))
+        }
     }
 
     fun stop(context: Context) {
+        _state.update { if (it.automatic && it.link == LinkState.Connecting) it.copy(automatic = false) else it }
         context.startService(StreamService.stopIntent(context))
     }
 
@@ -118,7 +143,7 @@ object StreamController {
     fun dismissMutedTalk() = _state.update { it.copy(mutedTalkDismissedAtMs = SystemClock.elapsedRealtime()) }
 
     /** The activity is on screen; while it isn't, reminders also go out as a notification. */
-    @Volatile var uiVisible = false
+    val uiVisible = MutableStateFlow(false)
 
     /** Set by the stream engine while it holds the microphone. */
     @Volatile var micCapturing = false
@@ -127,7 +152,26 @@ object StreamController {
     /** Called on the capture thread with every frame's level (dBFS, muted or not) while [micCapturing]. */
     @Volatile var levelTap: ((Float) -> Unit)? = null
 
-    fun setMicOn(on: Boolean) = _state.update { it.copy(micOn = on, muted = if (on) it.muted else false) }
+    fun setMicOn(on: Boolean) = _state.update {
+        if (it.pageActive) it else it.copy(micOn = on, muted = if (on) it.muted else false)
+    }
+
+    /** 由前台服务在主线程绑定，悬浮窗开关只影响浮球入口。 */
+    internal var micOverlay: FloatingMicOverlay? = null
+
+    /** 页面生命周期和触摸事件均从主线程调用，切换输入模式时保持页面激活。 */
+    fun setPageActive(active: Boolean) {
+        if (!active) releasePageMic()
+        _state.update { it.withPageActive(active) }
+    }
+
+    /** 返回本次按下是否成功占用麦克风并发送按键，授权稍后到达也不会自动补按。 */
+    fun pressPageMic(): Boolean = micOverlay?.pressPageMic() == true
+
+    /** 松手、取消、切换输入模式或窗口失焦时调用，可重复。 */
+    fun releasePageMic() {
+        micOverlay?.releasePageMic()
+    }
 
     fun setSpeaker(on: Boolean) = _state.update { it.copy(speaker = on, speakerOn = on && it.speakerOn, speakerMessage = null) }
 
@@ -137,14 +181,14 @@ object StreamController {
 
     fun clearScreenMessage() = _state.update { it.copy(screenMessage = null) }
 
-    fun clearError() = _state.update { it.copy(lastError = null) }
+    fun clearError() = _state.update { it.copy(lastError = null, deviceNotFound = false) }
 
     /** Shows a message on the Connect screen (e.g. a QR problem). */
-    fun reportError(message: String) = _state.update { it.copy(lastError = message) }
+    fun reportError(message: String) = _state.update { it.copy(lastError = message, deviceNotFound = false) }
 
     internal fun update(transform: (StreamUiState) -> StreamUiState) = _state.update(transform)
 
-    internal fun finished(error: String?) {
-        _state.value = StreamUiState(lastError = error)
+    internal fun finished(error: String?, deviceNotFound: Boolean = false) {
+        _state.update { it.afterDisconnect(error, deviceNotFound).withPageActive(it.pageActive) }
     }
 }

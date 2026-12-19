@@ -27,7 +27,7 @@ import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.random.Random
 
-/** The vibrations PhoneInput uses. */
+/** The vibrations FreeControl uses. */
 enum class Feel {
     /** One scroll step, like a mouse-wheel notch. Very light. */
     Scroll,

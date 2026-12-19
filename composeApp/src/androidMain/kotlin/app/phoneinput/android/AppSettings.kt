@@ -7,6 +7,7 @@ import app.phoneinput.audio.NoiseSuppression
 import app.phoneinput.audio.SpeechThreshold
 import app.phoneinput.protocol.HostOs
 import app.phoneinput.protocol.PhoneInputProtocol
+import app.phoneinput.protocol.ScreenWire
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -43,8 +44,15 @@ data class Host(
     val os: HostOs,
     val customName: Boolean = false,
     val transport: Transport = Transport.WiFi,
+    val officeRelay: Boolean = false,
 ) {
     val usb: Boolean get() = transport == Transport.Usb
+    internal val screenPort: Int get() = if (officeRelay) PhoneInputProtocol.OFFICE_SCREEN_PORT else ScreenWire.SCREEN_PORT
+    internal val directOffice: Boolean get() = transport == Transport.WiFi &&
+        address == "100.81.177.63" && port == PhoneInputProtocol.AUDIO_PORT
+    internal val remoteOffice: Boolean get() = officeRelay || directOffice
+    internal val homeRelayHost: Boolean get() = transport == Transport.WiFi && port == PhoneInputProtocol.AUDIO_PORT &&
+        (name.equals("16super", true) || customName && address == "192.168.1.240")
 
     val key: String get() = when (transport) {
         Transport.WiFi -> "$address:$port"
@@ -59,9 +67,12 @@ data class Host(
     }
 }
 
+internal data class FloatingControlPosition(val x: Float, val y: Float)
+
 /** User preferences, persisted in SharedPreferences and observable as StateFlows. */
 class AppSettings private constructor(context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences("phoneinput", Context.MODE_PRIVATE)
+    internal val quickActions = QuickActionStore(prefs)
 
     inner class BoolPref(private val key: String, default: Boolean) {
         private val flow = MutableStateFlow(prefs.getBoolean(key, default))
@@ -98,6 +109,11 @@ class AppSettings private constructor(context: Context) {
     /** Send Opus instead of raw PCM when the computer supports it. */
     val compression = BoolPref("compression", true)
     val keepScreenOn = BoolPref("keepScreenOn", false)
+    val floatingMic = BoolPref("floatingMic", false)
+    val floatingRight = BoolPref("floatingRight", true)
+    // -1 表示贴边，沿用旧版保存的左右侧。自由停放时保存球心横向比例。
+    val floatingX = FloatPref("floatingX", -1f, -1f..1f)
+    val floatingHeight = FloatPref("floatingHeight", 0.35f, 0f..1f)
 
     /** Mic and speaker as they were when the last session ended ("Restore what was on"). */
     val micOn = BoolPref("micOn", true)
@@ -119,6 +135,35 @@ class AppSettings private constructor(context: Context) {
 
     /** Keyboard: true sends each key as typed; false sends the line on Enter. */
     val liveTyping = BoolPref("liveTyping", true)
+    val suixinKeyboard = BoolPref("suixinKeyboard", false)
+    val suixinShowStats = BoolPref("suixinShowStats", true)
+    val suixinOverlayOpacity = FloatPref("suixinOverlayOpacity", 0.58f, 0.2f..1f)
+    val suixinControlSize = FloatPref("suixinControlSize", 42f, 36f..52f)
+    val previewFps = FloatPref("previewFps", 60f, 1f..120f)
+    val previewMbps = FloatPref("previewMbps", prefs.getFloat("previewQuality", 40f), 1f..100f)
+    var previewResolution: String
+        get() = prefs.getString("previewResolution", null) ?: "host"
+        set(value) { prefs.edit().putString("previewResolution", value).apply() }
+    var previewMode: Int
+        get() = prefs.getInt("previewMode", 0)
+        set(value) { prefs.edit().putInt("previewMode", value).apply() }
+
+    // 槽位按地址绑定，不随最近连接顺序变化，也不改原来的设备名。
+    fun computerKey(slot: Int): String? = prefs.getString("suixinComputer$slot", null)
+    fun bindComputer(slot: Int, host: Host) {
+        prefs.edit().putString("suixinComputer$slot", host.key).apply()
+    }
+    internal fun floatingControlPosition(id: String, x: Float, y: Float) = FloatingControlPosition(
+        prefs.getFloat("suixinDock_${id}_x", x).coerceIn(0f, 1f),
+        prefs.getFloat("suixinDock_${id}_y", y).coerceIn(0f, 1f),
+    )
+
+    internal fun saveFloatingControlPosition(id: String, position: FloatingControlPosition) {
+        prefs.edit()
+            .putFloat("suixinDock_${id}_x", position.x.coerceIn(0f, 1f))
+            .putFloat("suixinDock_${id}_y", position.y.coerceIn(0f, 1f))
+            .apply()
+    }
     val keyHaptics = BoolPref("keyHaptics", true)
 
     /** Vibrate for mute, switches, mode changes, slider ends and connect / disconnect. */
@@ -168,6 +213,7 @@ class AppSettings private constructor(context: Context) {
 
     /** Computers the user connected to before, most recently used first. Editable and removable. */
     val savedHosts: StateFlow<List<Host>> = _savedHosts.asStateFlow()
+    private var networkLastHosts: Map<String, String> = readNetworkLastHosts()
 
     fun setMicSource(source: MicSource) {
         _micSource.value = source
@@ -179,25 +225,65 @@ class AppSettings private constructor(context: Context) {
         prefs.edit().putString(KEY_NS, level.key).apply()
     }
 
-    /** Saves (or moves to the top) a host after connecting. A name the user gave it is kept. */
-    fun rememberHost(host: Host) {
-        // USB is always offered and Bluetooth lists the phone's paired computers; nothing to save.
-        if (host.transport != Transport.WiFi) return
+    internal val lastConnectedHost: Host?
+        get() = lastSuccessfulHost(prefs.getString(KEY_CONNECTED, null), prefs.getString(KEY_BT_NAME, null), _savedHosts.value)
+
+    /** 当前网络上次成功连接的电脑 key；没有记录时返回 null。 */
+    internal fun preferredHostForNetwork(networkKey: String?): String? = networkKey?.let { networkLastHosts[it] }
+
+    /** 首次收到电脑的肯定回应时才记录。USB 和蓝牙不混入 Wi-Fi 列表。 */
+    internal fun rememberConnectedHost(host: Host, networkKey: String? = null) {
+        if (!onboarded.value) onboarded.set(true)
+        val editor = prefs.edit().putString(KEY_CONNECTED, host.key)
+            .putString(KEY_BT_NAME, host.name.takeIf { host.transport == Transport.Bluetooth })
+        if (host.transport != Transport.WiFi) {
+            editor.apply()
+            return
+        }
         val existing = _savedHosts.value.firstOrNull { it.key == host.key }
         val saved = if (existing != null && existing.customName) host.copy(name = existing.name, customName = true) else host
-        writeSavedHosts(listOf(saved) + _savedHosts.value.filter { it.key != host.key })
+        writeSavedHosts(listOf(saved) + _savedHosts.value.filter { it.key != host.key }, editor)
+        if (networkKey != null) rememberNetworkHost(networkKey, host.key)
     }
 
     /** Replaces [old] with [updated] (rename and/or new address), keeping its position. */
     fun updateHost(old: Host, updated: Host) {
         val list = _savedHosts.value.filter { it.key == old.key || it.key != updated.key }
-        writeSavedHosts(list.map { if (it.key == old.key) updated else it })
+        val replacement = if (old.key == updated.key) updated.copy(officeRelay = old.officeRelay) else updated
+        writeSavedHosts(list.map { if (it.key == old.key) replacement else it })
+        if (old.key != replacement.key) updateNetworkHosts { if (it == old.key) replacement.key else it }
     }
 
-    fun removeHost(host: Host) = writeSavedHosts(_savedHosts.value.filter { it.key != host.key })
+    fun removeHost(host: Host) {
+        writeSavedHosts(_savedHosts.value.filter { it.key != host.key })
+        updateNetworkHosts { if (it == host.key) null else it }
+    }
 
-    private fun writeSavedHosts(list: List<Host>) {
+    private fun rememberNetworkHost(networkKey: String, hostKey: String) {
+        val updated = networkLastHosts.toMutableMap()
+        updated[networkKey] = hostKey
+        networkLastHosts = updated
+        prefs.edit().putString(KEY_NETWORK_HOSTS, JSONObject(updated).toString()).apply()
+    }
+
+    private fun updateNetworkHosts(transform: (String) -> String?) {
+        val updated = buildMap {
+            for ((network, host) in networkLastHosts) {
+                val replacement = transform(host)
+                if (replacement != null) put(network, replacement)
+            }
+        }
+        if (updated == networkLastHosts) return
+        networkLastHosts = updated
+        prefs.edit().putString(KEY_NETWORK_HOSTS, JSONObject(updated).toString()).apply()
+    }
+
+    private fun writeSavedHosts(list: List<Host>, success: SharedPreferences.Editor? = null) {
         val trimmed = list.take(MAX_SAVED)
+        val editor = success ?: prefs.edit().apply {
+            val last = lastConnectedHost
+            if (last?.transport == Transport.WiFi && trimmed.none { it.key == last.key }) remove(KEY_CONNECTED)
+        }
         _savedHosts.value = trimmed
         val json = JSONArray()
         trimmed.forEach {
@@ -207,10 +293,11 @@ class AppSettings private constructor(context: Context) {
                     .put("custom", it.customName)
                     .put("address", it.address)
                     .put("port", it.port)
+                    .put("officeRelay", it.officeRelay)
                     .put("os", it.os.code),
             )
         }
-        prefs.edit().putString(KEY_HOSTS, json.toString()).apply()
+        editor.putString(KEY_HOSTS, json.toString()).apply()
     }
 
     private fun readSavedHosts(): List<Host> {
@@ -226,6 +313,7 @@ class AppSettings private constructor(context: Context) {
                         port = o.optInt("port", PhoneInputProtocol.AUDIO_PORT),
                         os = HostOs.of(o.optInt("os", 0)),
                         customName = o.optBoolean("custom", false),
+                        officeRelay = o.optBoolean("officeRelay", false),
                     )
                 }
             }.getOrDefault(emptyList())
@@ -242,11 +330,29 @@ class AppSettings private constructor(context: Context) {
         )
     }
 
+    private fun readNetworkLastHosts(): Map<String, String> {
+        val raw = prefs.getString(KEY_NETWORK_HOSTS, null) ?: return emptyMap()
+        return runCatching {
+            val obj = JSONObject(raw)
+            buildMap {
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val value = obj.optString(key)
+                    if (value.isNotBlank()) put(key, value)
+                }
+            }
+        }.getOrDefault(emptyMap())
+    }
+
     companion object {
         private const val KEY_SCREEN_TRUSTED = "screenTrusted"
         private const val KEY_MIC = "micSource"
         private const val KEY_NS = "noiseSuppressionLevel"
         private const val KEY_HOSTS = "savedHosts"
+        private const val KEY_NETWORK_HOSTS = "networkLastHosts"
+        private const val KEY_CONNECTED = "lastSuccessfulHost"
+        private const val KEY_BT_NAME = "lastSuccessfulBluetoothName"
         private const val MAX_SAVED = 12
 
         @Volatile

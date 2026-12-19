@@ -17,17 +17,17 @@ import kotlin.concurrent.thread
 /**
  * Windows: captures what the computer plays, through WASAPI (raw COM via JNA).
  *
- * Preferred: process loopback (Windows 10 2004+) of every process *except PhoneInput*. That keeps
- * PhoneInput's own sound out: "Listen on this computer" and the virtual-microphone feed must never
+ * Preferred: process loopback (Windows 10 2004+) of every process *except FreeControl*. That keeps
+ * FreeControl's own sound out: "Listen on this computer" and the virtual-microphone feed must never
  * travel back to the phone, or the user hears their own voice from it.
  *
  * Fallback on older Windows: loopback of the default playback device, reopened when the user
- * switches devices. That one can't exclude PhoneInput, so it is only used when it has to be.
+ * switches devices. That one can't exclude FreeControl, so it is only used when it has to be.
  */
 internal class WasapiLoopback(
     private val onFrame: (ShortArray) -> Unit,
     private val onError: (String) -> Unit,
-    /** Process whose audio is left out; PhoneInput itself unless a test says otherwise. */
+    /** Process whose audio is left out; FreeControl itself unless a test says otherwise. */
     private val excludePid: Int = Kernel32Events.instance.GetCurrentProcessId(),
 ) : SystemAudioCapture {
     @Volatile private var running = true
@@ -83,7 +83,7 @@ internal class WasapiLoopback(
         }
     }
 
-    /** Every process but PhoneInput, on all output devices. Event-driven, as process loopback requires. */
+    /** Every process but FreeControl, on all output devices. Event-driven, as process loopback requires. */
     private fun captureProcessLoopback(client: ComPtr) {
         val k32 = Kernel32Events.instance
         val event = k32.CreateEventW(null, false, false, null) ?: throw IOException("CreateEvent failed")
@@ -97,7 +97,7 @@ internal class WasapiLoopback(
             checkHr(client.call(14, WinAudio.IID_IAudioCaptureClient, capRef), "GetService(IAudioCaptureClient)")
             capture = ComPtr(capRef.value)
             checkHr(client.call(10), "IAudioClient.Start")
-            Log.i("Capturing computer audio (all apps except PhoneInput)")
+            Log.i("Capturing computer audio (all apps except FreeControl)")
             val drain = Drainer(capture, CHANNELS, isFloat = false, FrameAssembler(SAMPLE_RATE, CHANNELS, onFrame))
             while (running) {
                 k32.WaitForSingleObject(event, 100)

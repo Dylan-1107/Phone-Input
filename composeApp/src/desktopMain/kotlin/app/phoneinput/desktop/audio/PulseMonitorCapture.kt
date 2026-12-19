@@ -21,7 +21,7 @@ internal class PulseMonitorCapture(
         val command = if (!onPath("parec") && onPath("pw-cat")) {
             listOf(
                 "pw-cat", "--record", "--raw", "--format=s16", "--rate=48000", "--channels=2", "--latency=20ms",
-                "-P", "{ stream.capture.sink=true application.name=PhoneInput node.name=phoneinput_speaker }", "-",
+                "-P", "{ stream.capture.sink=true application.name=FreeControl node.name=phoneinput_speaker }", "-",
             )
         } else {
             listOf(

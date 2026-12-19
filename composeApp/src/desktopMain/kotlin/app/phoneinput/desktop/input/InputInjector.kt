@@ -20,17 +20,18 @@ interface InputInjector : AutoCloseable {
     fun key(code: Int, down: Boolean): Boolean
 
     /** Presses [code] with [mods] held, then releases everything. */
-    fun tap(code: Int, mods: Int) {
+    fun tap(code: Int, mods: Int): Boolean {
         val held = Keys.modifierKeys.filter { (bit, _) -> mods and bit != 0 }.map { it.second }
-        held.forEach { key(it, true) }
-        key(code, true)
-        key(code, false)
-        held.asReversed().forEach { key(it, false) }
+        var ok = true
+        held.forEach { if (!key(it, true)) ok = false }
+        if (ok && key(code, true)) ok = key(code, false) else ok = false
+        held.asReversed().forEach { if (!key(it, false)) ok = false }
+        return ok
     }
 
-    fun text(text: String)
+    fun text(text: String): Boolean
 
-    fun action(action: InputAction)
+    fun action(action: InputAction): Boolean
 
     override fun close() {}
 

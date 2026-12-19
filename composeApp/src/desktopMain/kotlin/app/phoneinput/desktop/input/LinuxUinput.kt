@@ -49,10 +49,10 @@ internal class LinuxUinput : InputInjector {
     private fun open(): Boolean {
         try {
             if (mouseFd < 0) {
-                mouseFd = create("PhoneInput Mouse", keys = listOf(BTN_LEFT, BTN_RIGHT, BTN_MIDDLE), rel = listOf(REL_X, REL_Y, REL_WHEEL, REL_HWHEEL, REL_WHEEL_HI_RES, REL_HWHEEL_HI_RES))
+                mouseFd = create("FreeControl Mouse", keys = listOf(BTN_LEFT, BTN_RIGHT, BTN_MIDDLE), rel = listOf(REL_X, REL_Y, REL_WHEEL, REL_HWHEEL, REL_WHEEL_HI_RES, REL_HWHEEL_HI_RES))
             }
             if (keyboardFd < 0) {
-                keyboardFd = create("PhoneInput Keyboard", keys = KEYBOARD_CODES, rel = emptyList())
+                keyboardFd = create("FreeControl Keyboard", keys = KEYBOARD_CODES, rel = emptyList())
             }
             // The compositor needs a moment to pick up new devices before their first event.
             Thread.sleep(150)
@@ -111,13 +111,12 @@ internal class LinuxUinput : InputInjector {
         events.setInt(o + 20, value)
     }
 
-    private fun flush(fd: Int) {
-        if (queued == 0) return
-        if (fd >= 0) {
-            ev(EV_SYN, SYN_REPORT, 0)
-            libc.write(fd, events, queued * EVENT_SIZE.toLong())
-        }
+    private fun flush(fd: Int): Boolean {
+        if (queued == 0) return false
+        ev(EV_SYN, SYN_REPORT, 0)
+        val bytes = queued * EVENT_SIZE.toLong()
         queued = 0
+        return fd >= 0 && libc.write(fd, events, bytes) == bytes
     }
 
     override fun move(dx: Int, dy: Int) {
@@ -162,25 +161,30 @@ internal class LinuxUinput : InputInjector {
     override fun key(code: Int, down: Boolean): Boolean {
         val k = evdev(code) ?: return false
         ev(EV_KEY, k, if (down) 1 else 0)
-        flush(keyboardFd)
-        return true
+        return flush(keyboardFd)
     }
 
-    override fun text(text: String) {
+    override fun text(text: String): Boolean {
+        var ok = true
         for (c in text) {
-            val (code, shift) = Keys.forChar(c) ?: continue
-            tap(code, if (shift) Mods.SHIFT else 0)
+            val key = Keys.forChar(c)
+            if (key == null || !tap(key.first, if (key.second) Mods.SHIFT else 0)) ok = false
         }
+        return ok
     }
 
-    override fun action(action: InputAction) {
-        when (action) {
+    override fun action(action: InputAction): Boolean {
+        return when (action) {
             InputAction.SwitchApp -> tap(Keys.TAB, Mods.ALT)
             InputAction.SwitchAppBack -> tap(Keys.TAB, Mods.ALT or Mods.SHIFT)
             InputAction.ShowDesktop -> tap(Keys.letter('d'), Mods.META)
             InputAction.TaskView -> tap(Keys.META, 0)
-            InputAction.LockScreen -> runCatching { ProcessBuilder("loginctl", "lock-session").start() }
-                .onFailure { tap(Keys.letter('l'), Mods.META) }
+            InputAction.LockScreen -> try {
+                ProcessBuilder("loginctl", "lock-session").start()
+                true
+            } catch (_: java.io.IOException) {
+                tap(Keys.letter('l'), Mods.META)
+            }
         }
     }
 
@@ -197,7 +201,7 @@ internal class LinuxUinput : InputInjector {
 
     companion object {
         private const val DEVICE = "/dev/uinput"
-        const val NO_ACCESS = "PhoneInput needs permission to create a virtual mouse and keyboard. Click Enable on the computer."
+        const val NO_ACCESS = "FreeControl needs permission to create a virtual mouse and keyboard. Click Enable on the computer."
 
         /** Shell command (run through pkexec) that lets the logged-in user use /dev/uinput, now and after reboots. */
         const val ENABLE_SCRIPT =

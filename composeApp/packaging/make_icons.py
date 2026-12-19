@@ -1,63 +1,101 @@
-"""Render PmIcons.AppMark (24x24 viewport) to icon.png (Linux) and a multi-size icon.ico (Windows).
+"""Generate every app icon from the approved 1600x1600 source image.
 
-Usage: python make_icons.py composeApp/packaging   (needs Pillow)
+The source is only scaled and letterboxed; the artwork itself is never redrawn.
+
+Usage: python composeApp/packaging/make_icons.py [source]
 """
 import sys
-from PIL import Image, ImageDraw
+from pathlib import Path
+from PIL import Image, ImageOps
 
-ACCENT = (0x2D, 0xD4, 0xA7, 255)
-ON_ACCENT = (0x04, 0x26, 0x1D, 255)
-SS = 8  # supersampling
-
-
-def render(size, margin=0.0):
-    n = size * SS
-    img = Image.new("RGBA", (n, n), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    inner = n * (1 - 2 * margin)
-    off = n * margin
-    u = inner / 24.0  # px per viewport unit
-
-    def p(x, y):
-        return (off + x * u, off + y * u)
-
-    d.rounded_rectangle([p(0, 0), p(24, 24)], radius=6 * u, fill=ACCENT)
-
-    # mic group: scale 0.66 about (12,12); stroke 2.6 scaled too
-    s = 0.66
-
-    def m(x, y):
-        return p(12 + (x - 12) * s, 12 + (y - 12) * s)
-
-    w = 2.6 * s * u
-    r = w / 2
-
-    def cap(pt):
-        d.ellipse([pt[0] - r, pt[1] - r, pt[0] + r, pt[1] + r], fill=ON_ACCENT)
-
-    def line(a, b):
-        d.line([a, b], fill=ON_ACCENT, width=round(w))
-        cap(a)
-        cap(b)
-
-    # capsule body x 9..15, y 2..14, r 3
-    tl, br = m(9, 2), m(15, 14)
-    d.rounded_rectangle([tl[0] - r, tl[1] - r, br[0] + r, br[1] + r], radius=3 * s * u + r, fill=ON_ACCENT)
-    tl2, br2 = m(9, 2), m(15, 14)
-    d.rounded_rectangle([tl2[0] + r, tl2[1] + r, br2[0] - r, br2[1] - r], radius=max(3 * s * u - r, 0), fill=ACCENT)
-    # stand: v1 at x=5 and x=19 from y 10..11, lower semicircle r7 centered (12,11)
-    line(m(19, 10), m(19, 11))
-    line(m(5, 10), m(5, 11))
-    a, b = m(5, 4), m(19, 18)
-    d.arc([a[0] - r, a[1] - r, b[0] + r, b[1] + r], 0, 180, fill=ON_ACCENT, width=round(w))
-    # stem
-    line(m(12, 18), m(12, 22))
-
-    return img.resize((size, size), Image.LANCZOS)
+ROOT = Path(__file__).resolve().parents[2]
+PACKAGING = ROOT / "composeApp" / "packaging"
+SOURCE = Path(sys.argv[1]) if len(sys.argv) > 1 else PACKAGING / "icon-source.webp"
+ANDROID_RES = ROOT / "composeApp" / "src" / "androidMain" / "res"
+COMPOSE_DRAWABLE = ROOT / "composeApp" / "src" / "commonMain" / "composeResources" / "drawable"
 
 
-out = sys.argv[1]
-render(512).save(f"{out}/icon.png")
-sizes = [256, 128, 64, 48, 32, 24, 16]
-imgs = [render(sz, margin=0.03) for sz in sizes]
-imgs[0].save(f"{out}/icon.ico", sizes=[(sz, sz) for sz in sizes], append_images=imgs[1:])
+def load_source() -> Image.Image:
+    image = Image.open(SOURCE).convert("RGBA")
+    side = min(image.size)
+    if image.size != (side, side):
+        left = (image.width - side) // 2
+        top = (image.height - side) // 2
+        image = image.crop((left, top, left + side, top + side))
+    return image
+
+
+def scaled(source: Image.Image, size: int) -> Image.Image:
+    return source.resize((size, size), Image.LANCZOS)
+
+
+def on_canvas(source: Image.Image, width: int, height: int, icon_size: int) -> Image.Image:
+    canvas = Image.new("RGBA", (width, height), (0, 0, 0, 255))
+    icon = scaled(source, icon_size)
+    canvas.alpha_composite(icon, ((width - icon_size) // 2, (height - icon_size) // 2))
+    return canvas
+
+
+def adaptive_foreground(source: Image.Image, size: int = 432) -> Image.Image:
+    # Adaptive icons expose the central 66/108 of the 108dp layer as the safe zone.
+    safe = round(size * 66 / 108)
+    canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    icon = scaled(source, safe)
+    offset = (size - safe) // 2
+    canvas.alpha_composite(icon, (offset, offset))
+    return canvas
+
+
+def adaptive_monochrome(source: Image.Image, size: int = 432) -> Image.Image:
+    foreground = adaptive_foreground(source, size)
+    alpha = ImageOps.grayscale(foreground)
+    # 仅保留发光主体，作为 Android 主题图标的单色剪影。
+    alpha = alpha.point(lambda value: min(255, value * 2))
+    white = Image.new("RGBA", foreground.size, (255, 255, 255, 255))
+    white.putalpha(alpha)
+    return white
+
+
+def main() -> None:
+    source = load_source()
+
+    # jpackage / Linux / Windows installer icons.
+    scaled(source, 512).save(PACKAGING / "icon.png")
+    ico_sizes = [256, 128, 64, 48, 32, 24, 16]
+    ico_base = scaled(source, 256)
+    ico_base.save(PACKAGING / "icon.ico", format="ICO", sizes=[(size, size) for size in ico_sizes])
+
+    # Compose resources: desktop window, tray and in-app brand marks.
+    COMPOSE_DRAWABLE.mkdir(parents=True, exist_ok=True)
+    scaled(source, 512).save(COMPOSE_DRAWABLE / "app_icon.png")
+
+    # Microsoft Store tiles.
+    msix = PACKAGING / "msix" / "Assets"
+    msix.mkdir(parents=True, exist_ok=True)
+    scaled(source, 150).save(msix / "Square150x150Logo.png")
+    scaled(source, 44).save(msix / "Square44x44Logo.png")
+    scaled(source, 50).save(msix / "StoreLogo.png")
+    on_canvas(source, 310, 150, 150).save(msix / "Wide310x150Logo.png")
+
+    # Android launcher icons: legacy densities plus adaptive foreground/monochrome.
+    for density, size in {
+        "mdpi": 48,
+        "hdpi": 72,
+        "xhdpi": 96,
+        "xxhdpi": 144,
+        "xxxhdpi": 192,
+    }.items():
+        folder = ANDROID_RES / f"mipmap-{density}"
+        folder.mkdir(parents=True, exist_ok=True)
+        scaled(source, size).save(folder / "ic_launcher.png")
+
+    drawable = ANDROID_RES / "drawable"
+    drawable.mkdir(parents=True, exist_ok=True)
+    adaptive_foreground(source).save(drawable / "ic_launcher_foreground.png")
+    adaptive_monochrome(source).save(drawable / "ic_launcher_monochrome.png")
+
+    print(f"Generated icons from {SOURCE} ({source.width}x{source.height})")
+
+
+if __name__ == "__main__":
+    main()

@@ -77,7 +77,7 @@ class PipedOutput private constructor(private val process: Process) : AudioOutpu
             "--rate=${PhoneInputProtocol.SAMPLE_RATE}",
             "--channels=${PhoneInputProtocol.CHANNELS}",
             "--latency-msec=30",
-            "--client-name=PhoneInput",
+            "--client-name=FreeControl",
         )
 
         /** Native PipeWire (pipewire-bin, installed with PipeWire on Ubuntu, Fedora, etc.). */
@@ -88,7 +88,7 @@ class PipedOutput private constructor(private val process: Process) : AudioOutpu
             "--rate=${PhoneInputProtocol.SAMPLE_RATE}",
             "--channels=${PhoneInputProtocol.CHANNELS}",
             "--latency=30ms",
-            "-P", "{ application.name=PhoneInput node.name=phoneinput_playback }",
+            "-P", "{ application.name=FreeControl node.name=phoneinput_playback }",
             "-",
         )
 

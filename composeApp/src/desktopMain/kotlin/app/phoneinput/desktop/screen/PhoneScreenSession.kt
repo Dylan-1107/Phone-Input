@@ -95,7 +95,7 @@ class PhoneScreenSession(
         }
         val apk = adbOut("shell", "pm", "path", ScreenWire.PACKAGE)
             ?.lines()?.firstOrNull { it.startsWith("package:") }?.removePrefix("package:")?.trim()
-            ?: throw IOException("PhoneInput isn't installed on this phone (or adb can't see it).")
+            ?: throw IOException("FreeControl isn't installed on this phone (or adb can't see it).")
         adbOut("shell", "pkill", "-f", ScreenWire.SERVER_CLASS)
         // Forwards left by an earlier run that was cut short.
         adbOut("forward", "--list")?.lines()
@@ -169,12 +169,14 @@ class PhoneScreenSession(
                                 }
                             }
                         }
+                        is ServerMsg.Patch -> throw IOException("Unexpected screen patch")
+                        is ServerMsg.Pong -> Unit
                         is ServerMsg.Error -> throw IOException(msg.message)
                         is ServerMsg.ControlReady -> {
                             Log.i("Phone screen: the phone ${if (msg.ready) "accepts" else "doesn't accept"} mouse and keyboard input")
                             _state.update { it.copy(controlReady = msg.ready) }
                         }
-                        is ServerMsg.Displays, is ServerMsg.State -> Unit
+                        is ServerMsg.Displays, is ServerMsg.State, ServerMsg.ApprovalRequired -> Unit
                         null -> Unit
                     }
                 }

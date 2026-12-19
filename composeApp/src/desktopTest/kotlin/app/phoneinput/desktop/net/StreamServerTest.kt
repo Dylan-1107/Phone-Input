@@ -8,6 +8,10 @@ import app.phoneinput.protocol.HostOs
 import app.phoneinput.protocol.Packet
 import app.phoneinput.protocol.PacketCodec
 import app.phoneinput.protocol.PhoneInputProtocol
+import app.phoneinput.protocol.QuickKind
+import app.phoneinput.protocol.QuickStatus
+import app.phoneinput.secure.QuickSignature
+import java.security.KeyPairGenerator
 import io.github.jaredmdobson.concentus.OpusApplication
 import io.github.jaredmdobson.concentus.OpusEncoder
 import java.net.DatagramPacket
@@ -86,6 +90,42 @@ class StreamServerTest {
             if (System.currentTimeMillis() > end) fail("condition not met within $timeoutMs ms")
             Thread.sleep(5)
         }
+    }
+
+    @Test
+    fun listenerRestartDropsUdpSessionsBeforeNewSocketAcceptsHello() {
+        val server = startServer()
+        val phone = phone(server)
+        assertEquals(Packet.HelloAck(77, true), phone.hello(77, "Restart test"))
+        assertEquals(Packet.State(77, true), phone.receiveState())
+        assertEquals(1, server.snapshot.value.connected.size)
+
+        val restartField = StreamServer::class.java.getDeclaredField("listener").apply { isAccessible = true }
+        val listener = restartField.get(server)
+        val workerField = listener.javaClass.getDeclaredField("worker").apply { isAccessible = true }
+        val deadWorker = Thread {}.apply { start(); join() }
+        workerField.set(listener, deadWorker)
+        val serverSocketField = listener.javaClass.getDeclaredField("socket").apply { isAccessible = true }
+        (serverSocketField.get(listener) as DatagramSocket).close()
+        serverSocketField.set(listener, null)
+        assertTrue(server.checkHealth() == null)
+        waitFor { server.snapshot.value.connected.isEmpty() }
+        waitFor { runCatching { server.checkHealth() }.getOrNull() == null }
+
+        assertTrue(server.boundPort > 0)
+        val newPhone = phone(server)
+        assertEquals(Packet.HelloAck(78, true), newPhone.hello(78, "Restart test after recover"))
+        assertEquals(Packet.State(78, true), newPhone.receiveState())
+        assertEquals(1, server.snapshot.value.connected.size)
+    }
+
+    @Test
+    fun viewerTrustIsNegotiatedOnlyWithNewPhones() {
+        val server = startServer()
+        val phone = phone(server)
+        phone.send(Packet.Hello(33, 48_000, 1, "Phone", viewerTrust = true))
+        assertTrue(assertIs<Packet.HelloAck>(phone.receiveControl()).viewerTrust)
+        assertEquals(false, assertIs<Packet.HelloAck>(phone(server).hello(34, "Legacy")).viewerTrust)
     }
 
     @Test
@@ -413,8 +453,8 @@ class StreamServerTest {
         override fun scroll(h: Int, v: Int) { log += "scroll $h,$v" }
         override fun button(button: Int, down: Boolean) { log += "button $button ${if (down) "down" else "up"}" }
         override fun key(code: Int, down: Boolean): Boolean { log += "key $code ${if (down) "down" else "up"}"; return true }
-        override fun text(text: String) { log += "text $text" }
-        override fun action(action: app.phoneinput.protocol.InputAction) { log += "action $action" }
+        override fun text(text: String): Boolean { log += "text $text"; return true }
+        override fun action(action: app.phoneinput.protocol.InputAction): Boolean { log += "action $action"; return true }
     }
 
     private fun FakePhone.nextInputState(): Packet.InputState {
@@ -425,47 +465,88 @@ class StreamServerTest {
     }
 
     @Test
-    fun controlNeedsApprovalAndAppliesEachEventOnce() {
+    fun connectedPhoneControlsImmediatelyAndAppliesEachEventOnce() {
         val server = startServer()
         val injector = RecordingInjector()
         server.input = app.phoneinput.desktop.input.InputRouter(injector)
         val trusted = mutableListOf<String>()
         server.onTrustChanged = { id, _, ok -> if (ok) trusted += id }
+        server.isTrustedController = { false }
         val phone = phone(server)
         phone.hello(7, "Pixel")
 
         phone.send(Packet.InputRequest(7, "install-1"))
-        assertEquals(app.phoneinput.protocol.InputAccess.Pending, phone.nextInputState().access)
-        waitFor { server.snapshot.value.devices.any { it.control == app.phoneinput.protocol.InputAccess.Pending } }
-
-        // Not allowed yet: nothing reaches the computer, the phone is reminded.
-        phone.send(Packet.Input(7, 5, 5, 0, 0, emptyList()))
-        assertEquals(app.phoneinput.protocol.InputAccess.Pending, phone.nextInputState().access)
-        assertTrue(injector.log.isEmpty())
-
-        server.setControl(7, allowed = true)
         assertEquals(app.phoneinput.protocol.InputAccess.Allowed, phone.nextInputState().access)
-        assertEquals(listOf("install-1"), trusted)
+        waitFor { server.snapshot.value.devices.any { it.control == app.phoneinput.protocol.InputAccess.Allowed } }
+        assertTrue(trusted.isEmpty())
+        phone.send(Packet.Input(7, 5, 5, 0, 0, emptyList()))
 
         val down = app.phoneinput.protocol.InputEvent.Key(1, app.phoneinput.protocol.Keys.SHIFT, true)
         phone.send(Packet.Input(7, 3, -2, 0, 120, listOf(down)))
         phone.send(Packet.Input(7, 0, 0, 0, 0, listOf(down))) // the Wi-Fi repeat
         waitFor { injector.log.size >= 3 }
         Thread.sleep(100)
-        assertEquals(listOf("move 3,-2", "scroll 0,120", "key ${app.phoneinput.protocol.Keys.SHIFT} down"), injector.log.toList())
+        assertEquals(listOf("move 5,5", "move 3,-2", "scroll 0,120", "key ${app.phoneinput.protocol.Keys.SHIFT} down"), injector.log.toList())
 
         // The phone leaves while holding Shift: it is let go.
         phone.send(Packet.Bye(7))
-        waitFor { injector.log.size == 4 }
+        waitFor { injector.log.size == 5 }
         assertEquals("key ${app.phoneinput.protocol.Keys.SHIFT} up", injector.log.last())
     }
 
     @Test
-    fun trustedPhoneIsAllowedAndDeniedPhoneCanAskAgainLater() {
-        var now = 1_000_000L
-        val server = startServer(clock = { now })
+    fun quickActionsRequireTheConnectedPhoneAndExecuteOnce() {
+        val server = startServer()
+        val injector = RecordingInjector()
+        server.input = app.phoneinput.desktop.input.InputRouter(injector)
+        val phone = phone(server)
+        val keys = KeyPairGenerator.getInstance("EC").apply { initialize(256) }.generateKeyPair()
+        val identity = QuickSignature.identity(keys.public.encoded)
+        phone.hello(42, "Phone")
+        phone.send(Packet.InputRequest(42, identity))
+        val nonce = phone.nextInputState().quickNonce
+        assertTrue(nonce != 0L)
+        val text = "测".repeat(400)
+        fun request(nonce: Long, id: Long, kind: QuickKind = QuickKind.Text, arg: String = text) =
+            QuickSignature.sign(keys, nonce, 42, id, kind, arg)
+        fun checkReply(p: Packet.QuickRequest, status: QuickStatus, exit: Int = 0) {
+            phone.send(p)
+            assertEquals(Packet.QuickReply(42, p.requestId, status, exit), phone.receiveControl())
+        }
+        checkReply(request(0, 1), QuickStatus.SignatureFailed)
+        val p = request(nonce, 2)
+        assertTrue(PacketCodec.encode(p).size <= PhoneInputProtocol.MAX_PACKET_BYTES)
+        val altered = Packet.QuickRequest(42, 2, QuickKind.Text, "other", p.publicKey, p.signature)
+        checkReply(altered, QuickStatus.SignatureFailed)
+        val other = phone(server)
+        other.send(request(nonce, 1, QuickKind.Text, "wrong peer"))
+        other.hello(43, "Other")
+        checkReply(p, QuickStatus.Ok)
+        checkReply(p, QuickStatus.Ok)
+        checkReply(request(nonce, 3, QuickKind.Shortcut, "Ctrl+Shift+Z"), QuickStatus.Ok)
+        checkReply(request(nonce, 4, QuickKind.Shortcut, "Win+L"), QuickStatus.Ok)
+        checkReply(request(nonce, 5, QuickKind.Shortcut, "Ctrl+Unknown"), QuickStatus.Invalid)
+        checkReply(request(nonce, 6, QuickKind.Web, "file:///tmp/test"), QuickStatus.Invalid)
+        checkReply(request(nonce, 7, QuickKind.Program, "missing/path"), QuickStatus.ProgramFailed)
+        assertEquals(listOf("text $text", "key 224 down", "key 225 down", "key 29 down", "key 29 up",
+            "key 225 up", "key 224 up", "action LockScreen"), injector.log.toList())
+        server.setControl(42, false)
+        assertEquals(0L, phone.nextInputState().quickNonce)
+        checkReply(request(nonce, 8), QuickStatus.Denied)
+        server.setControl(42, true)
+        val next = phone.nextInputState().quickNonce
+        checkReply(request(nonce, 9), QuickStatus.SignatureFailed)
+        val cmd = if (HostInfo.os == HostOs.Windows) "exit /b " else "exit "
+        checkReply(request(next, 10, QuickKind.Command, cmd + 7), QuickStatus.Exit, 7)
+        checkReply(request(next, 11, QuickKind.Command, cmd + 0), QuickStatus.Ok)
+        assertEquals(8, injector.log.size)
+    }
+
+    @Test
+    fun connectedPhoneNeedsNoTrustAndManualDenialPersistsForSession() {
+        val server = startServer()
         server.input = app.phoneinput.desktop.input.InputRouter(RecordingInjector())
-        server.isTrustedController = { it == "known" }
+        server.isTrustedController = { false }
         val phone = phone(server)
         phone.hello(8, "Tablet")
         phone.send(Packet.InputRequest(8, "known"))
@@ -473,11 +554,7 @@ class StreamServerTest {
 
         server.setControl(8, allowed = false)
         assertEquals(app.phoneinput.protocol.InputAccess.Denied, phone.nextInputState().access)
-        server.isTrustedController = { false }
         phone.send(Packet.InputRequest(8, "known"))
         assertEquals(app.phoneinput.protocol.InputAccess.Denied, phone.nextInputState().access)
-        now += 6_000
-        phone.send(Packet.InputRequest(8, "known"))
-        assertEquals(app.phoneinput.protocol.InputAccess.Pending, phone.nextInputState().access)
     }
 }

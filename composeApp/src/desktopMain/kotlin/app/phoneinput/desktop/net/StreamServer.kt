@@ -4,6 +4,15 @@ import app.phoneinput.audio.AudioLevels
 import app.phoneinput.audio.JitterBuffer
 import app.phoneinput.desktop.Log
 import app.phoneinput.desktop.input.InputRouter
+import app.phoneinput.desktop.input.executeQuick
+import app.phoneinput.protocol.QuickStatus
+import app.phoneinput.secure.QuickSignature
+import java.security.SecureRandom
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import app.phoneinput.protocol.Codec
 import app.phoneinput.protocol.InputAccess
 import app.phoneinput.protocol.Packet
@@ -77,9 +86,9 @@ class StreamServer(
         @Volatile var clientId: String? = null
         @Volatile var control: InputAccess? = null
         @Volatile var lastControlNoticeMs = 0L
-
-        /** When the user last said no; a new request after [ASK_AGAIN_MS] asks them again. */
-        @Volatile var deniedAtMs = 0L
+        @Volatile var quickNonce = 0L
+        var lastQuick: Packet.QuickReply? = null
+        var quickRunning = false
 
         /** Packets of one session arrive on one thread (the UDP loop or its stream), in order. */
         val decoder: OpusDecoder? = if (codec == Codec.Opus) OpusDecoder(PhoneInputProtocol.SAMPLE_RATE, PhoneInputProtocol.CHANNELS) else null
@@ -91,6 +100,8 @@ class StreamServer(
 
     private val jitter = JitterBuffer()
     private val lock = Any()
+    private val quickScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val random = SecureRandom()
     /** Read lock-free by the network and audio threads; structural changes happen under [lock]. */
     private val sessions = ConcurrentHashMap<Int, Session>()
     private val offline = LinkedHashMap<String, Device>()
@@ -136,24 +147,34 @@ class StreamServer(
     /** The device the user picked last; it becomes active again whenever it reconnects. */
     @Volatile
     private var preferredKey: String? = null
-    private var socket: DatagramSocket? = null
+    private val listener = UdpListener("stream-server", listenPort, priority = Thread.MAX_PRIORITY, onRestart = ::dropUdpSessions) { socket, packet ->
+        if (OfficeAccess.allows(packet.address)) {
+            PacketCodec.decode(packet.data, packet.length)?.let {
+                handle(it, UdpPeer(packet.socketAddress as InetSocketAddress, socket))
+            }
+        }
+    }
     private var usbServer: ServerSocket? = null
 
-    val boundPort: Int get() = socket?.localPort ?: -1
+    val boundPort: Int get() = listener.boundPort
+    fun checkHealth(): String? = listener.checkHealth()
+
+    private fun dropUdpSessions() {
+        synchronized(lock) {
+            sessions.values.filter { it.peer is UdpPeer }.toList().forEach { remove(it, "UDP listener restarted") }
+        }
+    }
+
     val usbBoundPort: Int get() = usbServer?.localPort ?: -1
 
     val hasActiveSession: Boolean get() = activeId != null
 
     /**
-     * Binds the audio port. Not SO_REUSEADDR: on Windows that lets a second PhoneInput bind the same
+     * Binds the audio port. Not SO_REUSEADDR: on Windows that lets a second FreeControl bind the same
      * port and the OS then hands each datagram to only one of them. Throws BindException if taken.
      */
     fun bind() {
-        socket = DatagramSocket(null).apply {
-            reuseAddress = false
-            bind(InetSocketAddress(listenPort))
-        }
-        Log.i("Audio server bound to UDP $boundPort")
+        listener.bind()
         if (usbPort != null) {
             // Loopback only: USB phones arrive through adb reverse, never from the network.
             usbServer = ServerSocket().apply {
@@ -165,10 +186,8 @@ class StreamServer(
     }
 
     fun start() {
-        if (socket == null) bind()
-        val s = socket!!
-        // Max priority: mouse input is injected straight from this thread.
-        thread(name = "pm-stream-server", isDaemon = true, priority = Thread.MAX_PRIORITY) { receiveLoop(s) }
+        if (boundPort < 0) bind()
+        listener.start()
         usbServer?.let { server -> thread(name = "pm-usb-accept", isDaemon = true) { acceptLoop(server) } }
     }
 
@@ -217,26 +236,6 @@ class StreamServer(
         }
     }
 
-    private fun receiveLoop(s: DatagramSocket) {
-        val buf = ByteArray(PhoneInputProtocol.MAX_PACKET_BYTES)
-        val dp = DatagramPacket(buf, buf.size)
-        while (!s.isClosed) {
-            try {
-                dp.length = buf.size
-                s.receive(dp)
-                val packet = PacketCodec.decode(buf, dp.length) ?: continue
-                handle(packet, UdpPeer(dp.socketAddress as InetSocketAddress, s))
-            } catch (e: SocketException) {
-                if (s.isClosed) break
-            } catch (e: IOException) {
-                Log.w("Audio receive error", e) // transient; keep serving
-            } catch (e: RuntimeException) {
-                Log.e("Bad packet handling; keep serving", e)
-            }
-        }
-        Log.i("Audio server stopped")
-    }
-
     internal fun handle(packet: Packet, from: Peer) {
         val now = clock()
         when (packet) {
@@ -269,8 +268,10 @@ class StreamServer(
                 }
                 send(Packet.SpeakerState(s.id, s.speaker, ""), from)
             }
+            is Packet.QuickRequest -> onQuick(packet, from)
             is Packet.InputRequest -> {
                 val s = sessions[packet.sessionId] ?: return
+                if (s.peer != from) return
                 s.lastSeenMs = now
                 onInputRequest(s, packet.clientId, from)
             }
@@ -312,21 +313,63 @@ class StreamServer(
         }
     }
 
+    internal fun allowsAttachment(identity: String): Boolean = synchronized(lock) {
+        sessions.values.any {
+            it.clientId == identity && it.control == InputAccess.Allowed &&
+                clock() - it.lastSeenMs <= PhoneInputProtocol.HOST_SESSION_TIMEOUT_MS
+        }
+    }
+
+    private fun onQuick(p: Packet.QuickRequest, from: Peer) {
+        val s = sessions[p.sessionId] ?: return
+        if (s.peer != from) return
+        val router = input ?: return
+        val nonce = s.quickNonce
+        fun reject(reason: QuickStatus) = send(Packet.QuickReply(s.id, p.requestId, reason), from)
+        fun allowed() = sessions[s.id] === s && s.control == InputAccess.Allowed && nonce != 0L &&
+            s.quickNonce == nonce && clock() - s.lastSeenMs <= PhoneInputProtocol.HOST_SESSION_TIMEOUT_MS
+        synchronized(lock) {
+            if (!allowed()) return reject(QuickStatus.Denied)
+            val last = s.lastQuick
+            if (last != null && p.requestId <= last.requestId) {
+                if (p.requestId == last.requestId) send(last, from)
+                return
+            }
+            // 手机一次只发一个动作。执行期间的同号重传由原请求完成后统一回执。
+            if (s.quickRunning) return
+            s.quickRunning = true
+        }
+        quickScope.launch {
+            try {
+                if (!QuickSignature.valid(p, nonce, s.clientId)) return@launch reject(QuickStatus.SignatureFailed)
+                if (!allowed()) return@launch reject(QuickStatus.Denied)
+                val reply = router.executeQuick(p)
+                synchronized(lock) {
+                    if (allowed()) {
+                        s.lastQuick = reply
+                        send(reply, from)
+                    }
+                }
+            } finally {
+                synchronized(lock) { s.quickRunning = false }
+            }
+        }
+    }
+
     private fun onInputRequest(s: Session, clientId: String, from: Peer) {
         synchronized(lock) {
-            if (sessions[s.id] !== s) return
+            if (sessions[s.id] !== s || (s.clientId != null && s.clientId != clientId)) return
             val router = input
             val next = when {
                 router == null -> InputAccess.Unsupported
                 router.unavailableReason() != null -> InputAccess.Unavailable
+                s.control == InputAccess.Denied -> InputAccess.Denied
                 s.control == InputAccess.Allowed -> InputAccess.Allowed
-                s.control == InputAccess.Denied && clock() - s.deniedAtMs < ASK_AGAIN_MS -> InputAccess.Denied
-                isTrustedController(clientId) -> InputAccess.Allowed
-                else -> InputAccess.Pending
+                else -> InputAccess.Allowed
             }
             if (next != s.control || clientId != s.clientId) {
                 s.clientId = clientId
-                s.control = next
+                updateGrant(s, next)
                 Log.i("${s.name} asks to control the mouse and keyboard: $next")
                 publish()
             }
@@ -334,18 +377,24 @@ class StreamServer(
         sendControlState(s, from)
     }
 
+    private fun updateGrant(s: Session, access: InputAccess) {
+        if (s.control == access) return
+        s.control = access
+        s.quickNonce = if (access == InputAccess.Allowed) random.nextLong() or 1L else 0L
+        s.lastQuick = null
+    }
+
     private fun sendControlState(s: Session, to: Peer) {
         val access = s.control ?: InputAccess.Pending
         val message = if (access == InputAccess.Unavailable) input?.unavailableReason().orEmpty() else ""
-        send(Packet.InputState(s.id, access, message), to)
+        send(Packet.InputState(s.id, access, message, s.quickNonce), to)
     }
 
     /** The user answered a phone's request (or revoked it) on this computer. */
     fun setControl(sessionId: Int, allowed: Boolean) {
         synchronized(lock) {
             val s = sessions[sessionId] ?: return
-            s.control = if (allowed) InputAccess.Allowed else InputAccess.Denied
-            if (!allowed) s.deniedAtMs = clock()
+            updateGrant(s, if (allowed) InputAccess.Allowed else InputAccess.Denied)
             if (!allowed) input?.release(s.id)
             s.clientId?.let { onTrustChanged(it, s.name, allowed) }
             Log.i("${s.name} ${if (allowed) "may" else "may not"} control the mouse and keyboard")
@@ -429,7 +478,7 @@ class StreamServer(
                 true
             }
         }
-        send(Packet.HelloAck(hello.sessionId, accepted, codec), from)
+        send(Packet.HelloAck(hello.sessionId, accepted, codec, viewerTrust = hello.viewerTrust), from)
         if (accepted) send(Packet.State(hello.sessionId, hello.sessionId == activeId), from)
     }
 
@@ -564,7 +613,8 @@ class StreamServer(
 
     override fun close() {
         synchronized(lock) { sessions.keys.toList() }.forEach(::disconnect)
-        socket?.close()
+        quickScope.cancel()
+        listener.close()
         usbServer?.close()
     }
 
@@ -575,6 +625,5 @@ class StreamServer(
         /** Longer gaps are left to the jitter buffer's fade-out instead of synthesizing audio. */
         const val MAX_CONCEALED_FRAMES = 5
 
-        const val ASK_AGAIN_MS = 5_000L
     }
 }

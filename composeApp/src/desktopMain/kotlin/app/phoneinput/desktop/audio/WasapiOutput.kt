@@ -151,7 +151,7 @@ class WasapiOutput private constructor(
                     }
                     return finish(device, client, format, "$deviceName, exclusive")
                 }
-                Log.w("$deviceName accepts none of PhoneInput's exclusive-mode formats")
+                Log.w("$deviceName accepts none of FreeControl's exclusive-mode formats")
             } catch (e: Exception) {
                 Log.w("Exclusive output unavailable: ${e.message}")
             }

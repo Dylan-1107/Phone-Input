@@ -21,6 +21,7 @@ import org.bytedeco.ffmpeg.global.avutil.AV_LOG_QUIET
 import org.bytedeco.ffmpeg.global.avutil.AV_PICTURE_TYPE_I
 import org.bytedeco.ffmpeg.global.avutil.AV_PICTURE_TYPE_NONE
 import org.bytedeco.ffmpeg.global.avutil.AV_PIX_FMT_BGR0
+import org.bytedeco.ffmpeg.global.avutil.av_buffer_ref
 import org.bytedeco.ffmpeg.global.avutil.AV_PIX_FMT_NV12
 import org.bytedeco.ffmpeg.global.avutil.AV_PIX_FMT_YUV420P
 import org.bytedeco.ffmpeg.global.avutil.av_dict_free
@@ -29,6 +30,7 @@ import org.bytedeco.ffmpeg.global.avutil.av_frame_alloc
 import org.bytedeco.ffmpeg.global.avutil.av_frame_free
 import org.bytedeco.ffmpeg.global.avutil.av_frame_get_buffer
 import org.bytedeco.ffmpeg.global.avutil.av_frame_make_writable
+import org.bytedeco.ffmpeg.global.avutil.av_hwframe_transfer_data
 import org.bytedeco.ffmpeg.global.avutil.av_log_set_level
 import org.bytedeco.ffmpeg.global.swscale.SWS_BILINEAR
 import org.bytedeco.ffmpeg.global.swscale.sws_freeContext
@@ -58,13 +60,25 @@ class ScreenEncoder(
     bitrate: Int,
     /** Only these encoders, in order (tests); null for the usual list. */
     only: List<String>? = null,
+    useDesktopDuplication: Boolean = false,
 ) : AutoCloseable {
     private var ctx: AVCodecContext? = null
     val encoderName: String
     private val frame: AVFrame = av_frame_alloc()
     private val pkt: AVPacket = av_packet_alloc()
-    private val sws: SwsContext
-    private val src = BytePointer((srcWidth.toLong() * srcHeight * 4))
+    private val sws: SwsContext?
+    private val src: BytePointer?
+    private var srcPixels: IntPointer? = null
+    private var capture: DesktopDuplication? = null
+    internal var lastScaleNs = 0L
+        private set
+    internal var lastEncodeNs = 0L
+        private set
+    internal val direct get() = capture != null
+    internal val updated get() = capture?.updated ?: true
+    private val scaled = srcWidth != width || srcHeight != height
+    private var texture: AVFrame? = null
+    private var downloaded: AVFrame? = null
     private var frameIndex = 0L
     private val fps = fps
 
@@ -73,6 +87,21 @@ class ScreenEncoder(
         var opened: Pair<String, Int>? = null
         for (name in only ?: CANDIDATES) {
             val codec = avcodec_find_encoder_by_name(name) ?: continue
+            if (name == "h264_nvenc" && useDesktopDuplication) {
+                capture = DesktopDuplication.open(srcWidth, srcHeight, fps)
+                val desktop = capture
+                if (desktop != null) {
+                    val inputFormat = if (scaled) AV_PIX_FMT_NV12 else desktop.format
+                    ctx = tryOpen(codec, name, inputFormat, fps, bitrate)
+                    if (ctx != null) {
+                        opened = name to inputFormat
+                        break
+                    }
+                    capture?.close()
+                    capture = null
+                    Log.w("NVENC rejected desktop textures, using CPU capture")
+                }
+            }
             for (fmt in intArrayOf(AV_PIX_FMT_NV12, AV_PIX_FMT_YUV420P)) {
                 val c = tryOpen(codec, name, fmt, fps, bitrate)
                 if (c != null) {
@@ -85,12 +114,27 @@ class ScreenEncoder(
         }
         val (name, fmt) = opened ?: throw IllegalStateException("No H.264 encoder could be opened")
         encoderName = name
-        Log.i("Screen encoder: $name ${width}x$height @ $fps fps, ${bitrate / 1000} kbit/s")
-        frame.format(fmt)
-        frame.width(width)
-        frame.height(height)
-        check(av_frame_get_buffer(frame, 32) >= 0) { "Couldn't allocate a frame" }
-        sws = sws_getContext(srcWidth, srcHeight, AV_PIX_FMT_BGR0, width, height, fmt, SWS_BILINEAR, null as SwsFilter?, null as SwsFilter?, null as DoublePointer?)
+        val active = checkNotNull(ctx)
+        val rate = active.framerate()
+        val source = when { !direct -> "robot"; scaled -> "wgc+scale"; else -> "wgc" }
+        Log.i("Screen encoder: $name source=$source capture=${srcWidth}x${srcHeight} request=$fps fps ${bitrate / 1000} kbit/s " +
+            "active=${active.width()}x${active.height()} ${rate.num()}/${rate.den()} fps ${active.bit_rate() / 1000} kbit/s")
+        if (direct && !scaled) {
+            src = null
+            sws = null
+        } else {
+            src = if (direct) null else BytePointer(srcWidth.toLong() * srcHeight * 4)
+            srcPixels = src?.let(::IntPointer)
+            if (direct) {
+                texture = av_frame_alloc()
+                downloaded = av_frame_alloc()
+            }
+            frame.format(fmt)
+            frame.width(width)
+            frame.height(height)
+            check(av_frame_get_buffer(frame, 32) >= 0)
+            sws = sws_getContext(srcWidth, srcHeight, AV_PIX_FMT_BGR0, width, height, fmt, SWS_BILINEAR, null as SwsFilter?, null as SwsFilter?, null as DoublePointer?)
+        }
     }
 
     private fun tryOpen(codec: AVCodec, name: String, fmt: Int, fps: Int, bitrate: Int): AVCodecContext? {
@@ -98,12 +142,14 @@ class ScreenEncoder(
         c.width(width)
         c.height(height)
         c.pix_fmt(fmt)
+        if (!scaled) capture?.frames?.let { c.hw_frames_ctx(av_buffer_ref(it)) }
         c.time_base(AVRational().num(1).den(fps))
         c.framerate(AVRational().num(fps).den(1))
         c.bit_rate(bitrate.toLong())
         c.rc_max_rate(bitrate.toLong() * 3 / 2)
         c.rc_buffer_size(bitrate)
-        c.gop_size(fps * 4)
+        c.gop_size(fps)
+
         c.max_b_frames(0)
         val opts = AVDictionary(null)
         when (name) {
@@ -133,14 +179,36 @@ class ScreenEncoder(
      * none while it fills its pipeline).
      */
     fun encode(pixels: IntArray, keyFrame: Boolean): List<EncodedFrame> {
-        val c = ctx ?: return emptyList()
-        IntPointer(src).put(pixels, 0, minOf(pixels.size, srcWidth * srcHeight))
+        val src = checkNotNull(src)
+        val scaleStarted = System.nanoTime()
+        checkNotNull(srcPixels).put(pixels, 0, minOf(pixels.size, srcWidth * srcHeight))
         av_frame_make_writable(frame)
         val srcData = PointerPointer<BytePointer>(1).put(src)
         val srcStride = IntPointer(1).put(srcWidth * 4)
         sws_scale(sws, srcData, srcStride, 0, srcHeight, frame.data(), frame.linesize())
         srcData.deallocate()
         srcStride.deallocate()
+        lastScaleNs = System.nanoTime() - scaleStarted
+        return encodeFrame(keyFrame)
+    }
+
+    internal fun captureDesktop(): Boolean {
+        lastScaleNs = 0L
+        val desktop = checkNotNull(capture)
+        val input = texture ?: return desktop.grab(frame)
+        if (!desktop.grab(input)) return false
+        if (!desktop.updated) return true
+        val pixels = checkNotNull(downloaded)
+        if (av_hwframe_transfer_data(pixels, input, 0) < 0 || av_frame_make_writable(frame) < 0) return false
+        val scaleStarted = System.nanoTime()
+        val scaledRows = sws_scale(sws, pixels.data(), pixels.linesize(), 0, srcHeight, frame.data(), frame.linesize())
+        lastScaleNs = System.nanoTime() - scaleStarted
+        return scaledRows == height
+    }
+
+    internal fun encodeFrame(keyFrame: Boolean): List<EncodedFrame> {
+        val c = ctx ?: return emptyList()
+        val encodeStarted = System.nanoTime()
         frame.pts(frameIndex++)
         if (keyFrame) {
             frame.pict_type(AV_PICTURE_TYPE_I)
@@ -149,16 +217,20 @@ class ScreenEncoder(
             frame.pict_type(AV_PICTURE_TYPE_NONE)
             frame.flags(frame.flags() and AV_FRAME_FLAG_KEY.inv())
         }
-        if (avcodec_send_frame(c, frame) < 0) return emptyList()
+        if (avcodec_send_frame(c, frame) < 0) {
+            lastEncodeNs = System.nanoTime() - encodeStarted
+            return emptyList()
+        }
         val out = ArrayList<EncodedFrame>(1)
         while (avcodec_receive_packet(c, pkt) >= 0) {
             val bytes = ByteArray(pkt.size())
             pkt.data().get(bytes)
             val key = pkt.flags() and AV_PKT_FLAG_KEY != 0
-            val (config, rest) = splitConfig(bytes)
+            val (config, rest) = if (key) splitConfig(bytes) else null to bytes
             out += EncodedFrame(rest, config, key || config != null, pkt.pts() * 1_000_000L / fps)
             av_packet_unref(pkt)
         }
+        lastEncodeNs = System.nanoTime() - encodeStarted
         return out
     }
 
@@ -166,9 +238,12 @@ class ScreenEncoder(
         ctx?.let { avcodec_free_context(it) }
         ctx = null
         av_frame_free(frame)
+        texture?.let { av_frame_free(it) }
+        downloaded?.let { av_frame_free(it) }
         av_packet_free(pkt)
-        sws_freeContext(sws)
-        src.deallocate()
+        sws?.let { sws_freeContext(it) }
+        src?.deallocate()
+        capture?.close()
     }
 
     companion object {

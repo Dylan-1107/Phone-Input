@@ -26,7 +26,9 @@ import app.phoneinput.R
 import app.phoneinput.android.AppSettings
 import app.phoneinput.android.Host
 import app.phoneinput.android.MainActivity
+import app.phoneinput.android.NetworkIdentity
 import app.phoneinput.android.Transport
+import app.phoneinput.android.observeFirstConnection
 import app.phoneinput.android.ui.Buzzer
 import app.phoneinput.android.ui.Feel
 import app.phoneinput.protocol.HostOs
@@ -37,6 +39,7 @@ import app.phoneinput.protocol.HostOs
  */
 class StreamService : Service() {
     private var engine: StreamEngine? = null
+    private var floatingMic: FloatingMicOverlay? = null
     private val main = Handler(Looper.getMainLooper())
 
     /** Keeps Wi-Fi out of power save while connected; power save adds tens of ms to every packet. */
@@ -60,19 +63,41 @@ class StreamService : Service() {
                     return START_NOT_STICKY
                 }
                 currentHost = host
-                startInForeground(host)
+                try {
+                    startInForeground(host)
+                } catch (_: SecurityException) {
+                    shutdown(getString(R.string.mic_permission))
+                    return START_NOT_STICKY
+                } catch (_: IllegalStateException) {
+                    shutdown(getString(R.string.stream_stopped))
+                    return START_NOT_STICKY
+                }
                 acquireWifiLock()
+                floatingMic?.close()
                 engine?.stop()
                 val settings = AppSettings.get(this)
-                settings.rememberHost(host)
-                engine = StreamEngine(
+                val start = StreamController.state.value
+                lateinit var session: StreamEngine
+                session = StreamEngine(
                     this, host, settings, deviceName(),
-                    onFinished = { error -> main.post { shutdown(error) } },
+                    onFinished = { error -> main.post { if (engine === session) shutdown(error) } },
                     onMutedTalk = { main.post { remindMuted(settings) } },
                     onScreenAsk = { main.post { notifyScreenAsk(host) } },
-                ).also { it.start() }
+                )
+                engine = session
+                session.start()
+                floatingMic = FloatingMicOverlay(this, settings, session)
                 screenWatch?.cancel()
                 screenWatch = MainScope().launch {
+                    launch {
+                        observeFirstConnection(
+                            StreamController.state, start,
+                            onConnected = { host ->
+                                settings.rememberConnectedHost(host, NetworkIdentity.current(this@StreamService).key)
+                            },
+                            onTimeout = { shutdown(error = null, deviceNotFound = true) },
+                        )
+                    }
                     launch {
                         StreamController.state.map { it.screenShared to it.screenControl }.distinctUntilChanged()
                             .collect { (shared, _) -> showScreenShared(host, shared) }
@@ -92,7 +117,7 @@ class StreamService : Service() {
                     }
                 }
             }
-            ACTION_STOP -> shutdown(error = null)
+            ACTION_STOP -> if (engine != null) shutdown(error = null) else stopSelf()
             ACTION_SCREEN_STOP -> ScreenChannel.stop()
             ACTION_PROJECTION -> onProjection(intent)
             ACTION_UNMUTE -> {
@@ -108,7 +133,7 @@ class StreamService : Service() {
         val wifi = applicationContext.getSystemService(WifiManager::class.java) ?: return
         @Suppress("DEPRECATION")
         val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else WifiManager.WIFI_MODE_FULL_HIGH_PERF
-        wifiLock = runCatching { wifi.createWifiLock(mode, "PhoneInput").apply { setReferenceCounted(false); acquire() } }.getOrNull()
+        wifiLock = runCatching { wifi.createWifiLock(mode, "FreeControl").apply { setReferenceCounted(false); acquire() } }.getOrNull()
     }
 
     private fun releaseWifiLock() {
@@ -126,11 +151,11 @@ class StreamService : Service() {
             Buzzer.init(applicationContext)
             Buzzer.play(Feel.Nudge)
         }
-        if (StreamController.uiVisible) return
+        if (StreamController.uiVisible.value) return
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
-            NotificationChannel(REMINDER_CHANNEL_ID, "Muted reminders", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "Shown when you talk while the mic is muted"
+            NotificationChannel(REMINDER_CHANNEL_ID, getString(R.string.native_muted_channel), NotificationManager.IMPORTANCE_HIGH).apply {
+                description = getString(R.string.native_muted_channel_description)
                 enableVibration(false) // the app vibrates itself, only if "Vibrate on actions" is on
                 setSound(null, null)
             },
@@ -145,25 +170,25 @@ class StreamService : Service() {
             REMINDER_ID,
             NotificationCompat.Builder(this, REMINDER_CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_mic)
-                .setContentTitle("You're muted")
-                .setContentText("Are you talking? The computer can't hear you.")
+                .setContentTitle(getString(R.string.native_muted_title))
+                .setContentText(getString(R.string.native_muted_text))
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setCategory(NotificationCompat.CATEGORY_REMINDER)
                 .setContentIntent(open)
                 .setAutoCancel(true)
                 .setTimeoutAfter(20_000)
-                .addAction(0, "Unmute", unmute)
+                .addAction(0, getString(R.string.native_unmute), unmute)
                 .build(),
         )
     }
 
     /** The computer asks to show the screen while the app isn't open: a notification leads to the question. */
     private fun notifyScreenAsk(host: Host) {
-        if (StreamController.uiVisible) return
+        if (StreamController.uiVisible.value) return
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
-            NotificationChannel(SCREEN_CHANNEL_ID, "Screen sharing", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "When a computer asks to show this phone's screen"
+            NotificationChannel(SCREEN_CHANNEL_ID, getString(R.string.native_screen_ask_channel), NotificationManager.IMPORTANCE_HIGH).apply {
+                description = getString(R.string.native_screen_ask_channel_description)
             },
         )
         val open = PendingIntent.getActivity(
@@ -175,8 +200,8 @@ class StreamService : Service() {
             SCREEN_ASK_ID,
             NotificationCompat.Builder(this, SCREEN_CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_mic)
-                .setContentTitle("${host.name} wants to show this phone's screen")
-                .setContentText("Open PhoneInput to allow or decline.")
+                .setContentTitle(getString(R.string.native_screen_ask_title, host.name))
+                .setContentText(getString(R.string.native_screen_ask_text))
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setCategory(NotificationCompat.CATEGORY_CALL)
                 .setContentIntent(open)
@@ -195,8 +220,8 @@ class StreamService : Service() {
         }
         manager.cancel(SCREEN_ASK_ID)
         manager.createNotificationChannel(
-            NotificationChannel(SCREEN_SHARED_CHANNEL_ID, "Screen shared", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "Shown while this phone's screen is on a computer"
+            NotificationChannel(SCREEN_SHARED_CHANNEL_ID, getString(R.string.native_screen_shared_channel), NotificationManager.IMPORTANCE_LOW).apply {
+                description = getString(R.string.native_screen_shared_channel_description)
             },
         )
         val stop = PendingIntent.getService(this, 5, Intent(this, StreamService::class.java).setAction(ACTION_SCREEN_STOP), PendingIntent.FLAG_IMMUTABLE)
@@ -209,11 +234,11 @@ class StreamService : Service() {
             SCREEN_SHARED_ID,
             NotificationCompat.Builder(this, SCREEN_SHARED_CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_mic)
-                .setContentTitle("Screen shown on ${host.name}")
-                .setContentText(if (StreamController.state.value.screenControl) "It can also use this phone." else "View only.")
+                .setContentTitle(getString(R.string.native_screen_shared_title, host.name))
+                .setContentText(getString(if (StreamController.state.value.screenControl) R.string.native_screen_control_text else R.string.native_screen_view_text))
                 .setOngoing(true)
                 .setContentIntent(open)
-                .addAction(0, "Stop", stop)
+                .addAction(0, getString(R.string.native_stop), stop)
                 .build(),
         )
     }
@@ -235,10 +260,10 @@ class StreamService : Service() {
         val mgr = getSystemService(android.media.projection.MediaProjectionManager::class.java)
         val p = runCatching { mgr.getMediaProjection(code, data) }.getOrNull()
         if (p == null) {
-            android.util.Log.w("PhoneInput", "Screen recording consent didn't give a projection")
+            android.util.Log.w("FreeControl", "Screen recording consent didn't give a projection")
             when (purpose) {
                 ProjectionPurpose.Screen -> ScreenChannel.cancelBasic()
-                ProjectionPurpose.Sound -> StreamController.phoneSoundFailed("Android didn't allow recording the phone's sound. Try again.")
+                ProjectionPurpose.Sound -> StreamController.phoneSoundFailed(getString(R.string.native_sound_permission_error))
             }
             return
         }
@@ -305,16 +330,16 @@ class StreamService : Service() {
             main.post {
                 if (phoneSound !== sound) return@post
                 stopSound()
-                StreamController.phoneSoundFailed("Android stopped recording the phone's sound. Turn it on again.")
+                StreamController.phoneSoundFailed(getString(R.string.native_sound_stopped_error))
             }
         }
         runCatching { sound.start() }
             .onSuccess { phoneSound = sound }
             .onFailure {
-                android.util.Log.w("PhoneInput", "Phone sound failed", it)
+                android.util.Log.w("FreeControl", "Phone sound failed", it)
                 sound.close()
                 releaseProjectionIfIdle()
-                StreamController.phoneSoundFailed("Couldn't record the phone's sound: ${it.message ?: "Android refused"}.")
+                StreamController.phoneSoundFailed(getString(R.string.native_sound_record_error, it.message ?: getString(R.string.native_android_refused)))
             }
     }
 
@@ -333,7 +358,9 @@ class StreamService : Service() {
         currentHost?.let { startInForeground(it) }
     }
 
-    private fun shutdown(error: String?) {
+    private fun shutdown(error: String?, deviceNotFound: Boolean = false) {
+        floatingMic?.close()
+        floatingMic = null
         basicSource?.close()
         basicSource = null
         phoneSound?.close()
@@ -347,17 +374,20 @@ class StreamService : Service() {
         engine?.stop()
         engine = null
         releaseWifiLock()
-        StreamController.finished(error)
+        StreamController.finished(error, deviceNotFound)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
     override fun onDestroy() {
+        floatingMic?.close()
+        floatingMic = null
+        // 正常关闭已在 shutdown 清理状态，旧服务销毁时不要覆盖刚发起的重试。
         engine?.stop()
+        if (engine != null) StreamController.finished(null)
         engine = null
         screenWatch?.cancel()
         releaseWifiLock()
-        if (StreamController.isStreaming) StreamController.finished(null)
         super.onDestroy()
     }
 
@@ -369,8 +399,8 @@ class StreamService : Service() {
     private fun buildNotification(host: Host): Notification {
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "Streaming", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "Shown while PhoneInput is using the microphone"
+            NotificationChannel(CHANNEL_ID, getString(R.string.native_stream_channel), NotificationManager.IMPORTANCE_LOW).apply {
+                description = getString(R.string.native_stream_channel_description)
             },
         )
         val open = PendingIntent.getActivity(
@@ -381,11 +411,11 @@ class StreamService : Service() {
         val stop = PendingIntent.getService(this, 1, stopIntent(this), PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_mic)
-            .setContentTitle("Connected to ${host.name}")
-            .setContentText("PhoneInput: mic, speaker, mouse and keyboard")
+            .setContentTitle(getString(R.string.native_connected_title, host.name))
+            .setContentText(getString(R.string.native_connected_text))
             .setOngoing(true)
             .setContentIntent(open)
-            .addAction(0, "Stop", stop)
+            .addAction(0, getString(R.string.native_stop), stop)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
     }
@@ -417,6 +447,7 @@ class StreamService : Service() {
                 .putExtra("port", host.port)
                 .putExtra("os", host.os.code)
                 .putExtra("transport", host.transport.name)
+                .putExtra("officeRelay", host.officeRelay)
 
         /** Hands Android's screen recording consent to the running service. */
         fun projectionIntent(context: Context, resultCode: Int, data: Intent, purpose: ProjectionPurpose): Intent =
@@ -437,6 +468,7 @@ class StreamService : Service() {
                 port = getIntExtra("port", app.phoneinput.protocol.PhoneInputProtocol.AUDIO_PORT),
                 os = HostOs.of(getIntExtra("os", 0)),
                 transport = Transport.entries.firstOrNull { it.name == getStringExtra("transport") } ?: Transport.WiFi,
+                officeRelay = getBooleanExtra("officeRelay", false),
             )
         }
     }

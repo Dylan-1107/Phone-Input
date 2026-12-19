@@ -50,10 +50,11 @@ internal class WindowsInput : InputInjector {
 
     override fun unavailableReason(): String? = null
 
-    private fun send(batch: Batch) {
-        if (batch.count == 0) return
+    private fun send(batch: Batch): Boolean {
+        if (batch.count == 0) return false
         val sent = user32.SendInput(batch.count, batch.mem, SIZE)
         if (sent != batch.count) Log.w("SendInput sent $sent of ${batch.count} (error ${Native.getLastError()})")
+        return sent == batch.count
     }
 
     override fun move(dx: Int, dy: Int) {
@@ -86,14 +87,14 @@ internal class WindowsInput : InputInjector {
         return true
     }
 
-    override fun tap(code: Int, mods: Int) {
+    override fun tap(code: Int, mods: Int): Boolean {
         val b = Batch(10)
         val held = Keys.modifierKeys.filter { (bit, _) -> mods and bit != 0 }.map { it.second }
         held.forEach { addKey(b, it, true) }
-        if (!addKey(b, code, true)) return
+        if (!addKey(b, code, true)) return false
         addKey(b, code, false)
         held.asReversed().forEach { addKey(b, it, false) }
-        send(b)
+        return send(b)
     }
 
     private fun addKey(b: Batch, code: Int, down: Boolean): Boolean {
@@ -104,7 +105,7 @@ internal class WindowsInput : InputInjector {
         return true
     }
 
-    override fun text(text: String) {
+    override fun text(text: String): Boolean {
         val b = Batch(text.length * 2 + 2)
         for (c in text) {
             if (c == '\n') {
@@ -116,17 +117,17 @@ internal class WindowsInput : InputInjector {
             b.key(0, c.code, KEYEVENTF_UNICODE)
             b.key(0, c.code, KEYEVENTF_UNICODE or KEYEVENTF_KEYUP)
         }
-        send(b)
+        return send(b)
     }
 
-    override fun action(action: InputAction) {
-        when (action) {
+    override fun action(action: InputAction): Boolean {
+        return when (action) {
             InputAction.SwitchApp -> tap(Keys.TAB, Mods.ALT)
             InputAction.SwitchAppBack -> tap(Keys.TAB, Mods.ALT or Mods.SHIFT)
             InputAction.ShowDesktop -> tap(Keys.letter('d'), Mods.META)
             InputAction.TaskView -> tap(Keys.TAB, Mods.META)
             // Win+L can't be injected; the API does the same thing.
-            InputAction.LockScreen -> if (!user32.LockWorkStation()) Log.w("LockWorkStation failed (${Native.getLastError()})")
+            InputAction.LockScreen -> user32.LockWorkStation()
         }
     }
 

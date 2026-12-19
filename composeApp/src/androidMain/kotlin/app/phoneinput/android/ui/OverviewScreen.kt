@@ -13,19 +13,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -35,28 +29,25 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.phoneinput.android.AppSettings
-import app.phoneinput.android.stream.InputChannel
 import app.phoneinput.android.stream.LinkState
 import app.phoneinput.android.stream.StreamController
 import app.phoneinput.android.stream.StreamUiState
 import app.phoneinput.protocol.InputAccess
-import app.phoneinput.protocol.InputAction
-import app.phoneinput.protocol.Keys
-import app.phoneinput.protocol.Mods
 import app.phoneinput.protocol.MouseButton
 import app.phoneinput.ui.components.BarIconButton
 import app.phoneinput.ui.components.IconTile
 import app.phoneinput.ui.components.LevelMeter
+import app.phoneinput.ui.components.NavRow
 import app.phoneinput.ui.components.OutlineButton
 import app.phoneinput.ui.components.PmSwitch
 import app.phoneinput.ui.components.PmTile
-import app.phoneinput.ui.components.SectionLabel
 import app.phoneinput.ui.components.rise
 import app.phoneinput.ui.icons.PmIcons
 import app.phoneinput.ui.theme.PmColors
 import app.phoneinput.ui.theme.PmDisplay
 import app.phoneinput.ui.theme.PmMotion
-import kotlinx.coroutines.delay
+import app.phoneinput.generated.resources.*
+import org.jetbrains.compose.resources.stringResource
 
 /** Turns the microphone on or off for this session and remembers it for the next one. */
 fun AppSettings.setMic(on: Boolean) {
@@ -69,29 +60,18 @@ fun AppSettings.setSpeaker(on: Boolean) {
     speakerOn.set(on)
 }
 
+@Composable
 private fun controlSummary(stream: StreamUiState): String = when (stream.inputAccess) {
-    InputAccess.Allowed -> "Allowed"
-    InputAccess.Pending -> "Waiting for approval"
-    InputAccess.Denied -> "Not allowed"
-    InputAccess.Unavailable -> "Not available"
-    InputAccess.Unsupported -> "Needs an update on the computer"
-    null -> "Tap to start"
+    InputAccess.Allowed -> stringResource(Res.string.connection_allowed)
+    InputAccess.Pending -> stringResource(Res.string.connection_waiting_approval)
+    InputAccess.Denied -> stringResource(Res.string.common_not_allowed)
+    InputAccess.Unavailable -> stringResource(Res.string.connection_not_available)
+    InputAccess.Unsupported -> stringResource(Res.string.connection_needs_computer_update)
+    null -> stringResource(Res.string.connection_tap_to_start)
 }
 
-/** The six one-tap actions on Overview (keys go through the same path as the keyboard). */
-private class QuickAction(val label: String, val icon: ImageVector, val run: () -> Unit)
-
-private val QuickActions = listOf(
-    QuickAction("Copy", PmIcons.Copy) { InputChannel.tap(Keys.letter('c'), Mods.CTRL) },
-    QuickAction("Paste", PmIcons.Paste) { InputChannel.tap(Keys.letter('v'), Mods.CTRL) },
-    QuickAction("Switch app", PmIcons.SwitchApp) { InputChannel.action(InputAction.SwitchApp) },
-    QuickAction("Desktop", PmIcons.Monitor) { InputChannel.action(InputAction.ShowDesktop) },
-    QuickAction("Screenshot", PmIcons.Screenshot) { InputChannel.tap(Keys.PRINT_SCREEN) },
-    QuickAction("Lock PC", PmIcons.Lock) { InputChannel.action(InputAction.LockScreen) },
-)
-
 @Composable
-fun OverviewScreen(stream: StreamUiState, settings: AppSettings, wide: Boolean, onOpen: (Dest) -> Unit, onSettings: () -> Unit) {
+fun OverviewScreen(stream: StreamUiState, settings: AppSettings, wide: Boolean, onOpen: (Dest) -> Unit, onSettings: () -> Unit, onSuixin: () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         if (wide && maxWidth >= 840.dp) {
             // Tablet landscape: hub on the left, a big touchpad on the right.
@@ -102,39 +82,41 @@ fun OverviewScreen(stream: StreamUiState, settings: AppSettings, wide: Boolean, 
                 ) {
                     Column(Modifier.rise(0), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         LinkEyebrow(stream)
-                        Text(stream.host?.name ?: "Computer", color = PmColors.Text, fontSize = 32.sp, fontWeight = FontWeight.Bold, fontFamily = PmDisplay, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(stream.host?.name ?: stringResource(Res.string.connect_computer), color = PmColors.Text, fontSize = 32.sp, fontWeight = FontWeight.Bold, fontFamily = PmDisplay, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
+                    SuixinEntry(onSuixin)
                     MicHero(stream, settings, onOpen, Modifier.rise(1))
                     SpeakerRow(stream, settings, Modifier.rise(2))
-                    QuickActionsBlock(stream, Modifier.rise(3))
+                    QuickActionsBlock(settings.quickActions, stream, Modifier.rise(3))
                     DisconnectButton(Modifier.rise(4))
                 }
                 ControlGate(stream, Modifier.weight(1f).fillMaxHeight().rise(1)) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         TouchpadSurface(settings, Modifier.weight(1f).fillMaxWidth())
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            MouseButtonKey("Left", MouseButton.LEFT, Modifier.weight(1f), settings = settings)
-                            MouseButtonKey("Middle", MouseButton.MIDDLE, Modifier.weight(0.8f), settings = settings)
-                            MouseButtonKey("Right", MouseButton.RIGHT, Modifier.weight(1f), settings = settings)
+                            MouseButtonKey(stringResource(Res.string.common_left), MouseButton.LEFT, Modifier.weight(1f), settings = settings)
+                            MouseButtonKey(stringResource(Res.string.common_middle), MouseButton.MIDDLE, Modifier.weight(0.8f), settings = settings)
+                            MouseButtonKey(stringResource(Res.string.common_right), MouseButton.RIGHT, Modifier.weight(1f), settings = settings)
                         }
                     }
                 }
             }
         } else {
             CollapsingPage(
-                title = stream.host?.name ?: "Computer",
+                title = stream.host?.name ?: stringResource(Res.string.connect_computer),
                 eyebrow = { LinkEyebrow(stream) },
-                actions = { if (!wide) BarIconButton(PmIcons.Sliders, "Settings", onSettings) },
+                actions = { if (!wide) BarIconButton(PmIcons.Sliders, stringResource(Res.string.common_settings), onSettings) },
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SuixinEntry(onSuixin)
                     MicHero(stream, settings, onOpen, Modifier.rise(0))
                     SpeakerRow(stream, settings, Modifier.rise(1))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        ControlTile(Dest.Mouse, "Mouse", "Touchpad · Air · Slides", PmIcons.Mouse, stream, onOpen, Modifier.weight(1f).rise(2))
-                        ControlTile(Dest.Keyboard, "Keyboard", "Type + PC keys", PmIcons.Keyboard, stream, onOpen, Modifier.weight(1f).rise(3))
+                        ControlTile(Dest.Mouse, stringResource(Res.string.common_mouse), stringResource(Res.string.connection_mouse_hint), PmIcons.Mouse, stream, onOpen, Modifier.weight(1f).rise(2))
+                        ControlTile(Dest.Keyboard, stringResource(Res.string.common_keyboard), stringResource(Res.string.connection_keyboard_hint), PmIcons.Keyboard, stream, onOpen, Modifier.weight(1f).rise(3))
                     }
                     Spacer(Modifier.height(14.dp))
-                    QuickActionsBlock(stream, Modifier.rise(4))
+                    QuickActionsBlock(settings.quickActions, stream, Modifier.rise(4))
                     Spacer(Modifier.height(14.dp))
                     DisconnectButton(Modifier.rise(5))
                 }
@@ -145,15 +127,22 @@ fun OverviewScreen(stream: StreamUiState, settings: AppSettings, wide: Boolean, 
 
 @Composable
 private fun MicHero(stream: StreamUiState, settings: AppSettings, onOpen: (Dest) -> Unit, modifier: Modifier = Modifier) {
+    val floating by settings.floatingMic.state.collectAsState()
+    if (floating) {
+        PmTile(onClick = null, modifier = modifier.fillMaxWidth(), padding = PaddingValues(0.dp)) {
+            NavRow(stringResource(Res.string.float_title), subtitle = stringResource(Res.string.float_usage), onClick = { onOpen(Dest.Mic) })
+        }
+        return
+    }
     val micOn = stream.micOn
     val live = micOn && !stream.muted && stream.link == LinkState.Live
     val muted = micOn && stream.muted
     val (sub, subColor) = when {
-        !micOn -> "Off" to PmColors.TextMuted
-        muted -> "Muted — apps hear silence" to PmColors.Warn
-        stream.link == LinkState.Standby -> "Standby · the computer uses another device" to PmColors.TextMuted
-        stream.link != LinkState.Live -> "Connecting…" to PmColors.Warn
-        else -> "Live · ${settingsMicLabel(settings)}" to PmColors.Accent
+        !micOn -> stringResource(Res.string.connection_off) to PmColors.TextMuted
+        muted -> stringResource(Res.string.connection_muted_apps_silence) to PmColors.Warn
+        stream.link == LinkState.Standby -> stringResource(Res.string.connection_standby_other_device) to PmColors.TextMuted
+        stream.link != LinkState.Live -> stringResource(Res.string.common_connecting) to PmColors.Warn
+        else -> stringResource(Res.string.connection_live_source, settingsMicLabel(settings)) to PmColors.Accent
     }
     PmTile(
         onClick = null,
@@ -165,7 +154,7 @@ private fun MicHero(stream: StreamUiState, settings: AppSettings, onOpen: (Dest)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             IconTile(if (micOn && !muted) PmIcons.Mic else PmIcons.MicOff, size = 42.dp, tint = PmColors.Accent, background = PmColors.AccentBg)
             Column(Modifier.weight(1f)) {
-                Text("Microphone", color = PmColors.Text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text(stringResource(Res.string.common_microphone), color = PmColors.Text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 Text(sub, color = subColor, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             PmSwitch(micOn, { settings.setMic(it) })
@@ -176,7 +165,7 @@ private fun MicHero(stream: StreamUiState, settings: AppSettings, onOpen: (Dest)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val muteBg by animateColorAsState(if (muted) PmColors.Warn else PmColors.Surface2, PmMotion.color(), label = "muteBg")
             app.phoneinput.ui.components.AccentButton(
-                if (!micOn) "Turn on" else if (muted) "Unmute" else "Mute",
+                if (!micOn) stringResource(Res.string.common_turn_on) else if (muted) stringResource(Res.string.common_unmute) else stringResource(Res.string.common_mute),
                 onClick = { if (!micOn) settings.setMic(true) else StreamController.setMuted(!stream.muted) },
                 modifier = Modifier.weight(1f),
                 icon = if (muted || !micOn) PmIcons.Mic else PmIcons.MicOff,
@@ -192,7 +181,7 @@ private fun MicHero(stream: StreamUiState, settings: AppSettings, onOpen: (Dest)
 @Composable
 private fun settingsMicLabel(settings: AppSettings): String {
     val src by settings.micSource.collectAsState()
-    return src.label
+    return src.localizedLabel()
 }
 
 @Composable
@@ -201,12 +190,12 @@ private fun SpeakerRow(stream: StreamUiState, settings: AppSettings, modifier: M
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             IconTile(PmIcons.Speaker, size = 42.dp, tint = PmColors.Accent, background = PmColors.AccentBg)
             Column(Modifier.weight(1f)) {
-                Text("Speaker", color = PmColors.Text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text(stringResource(Res.string.common_speaker), color = PmColors.Text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 Text(
                     when {
-                        !stream.speaker -> "Off — the computer plays its own sound"
-                        stream.speakerOn -> "Playing computer audio here"
-                        else -> "Starting…"
+                        !stream.speaker -> stringResource(Res.string.connection_speaker_off)
+                        stream.speakerOn -> stringResource(Res.string.connection_playing_computer_audio)
+                        else -> stringResource(Res.string.common_starting)
                     },
                     color = if (stream.speaker && !stream.speakerOn) PmColors.Warn else PmColors.TextMuted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
@@ -236,42 +225,10 @@ private fun ControlTile(dest: Dest, title: String, hint: String, icon: ImageVect
 }
 
 @Composable
-private fun QuickActionsBlock(stream: StreamUiState, modifier: Modifier = Modifier) {
-    var fired by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(fired) { if (fired != null) { delay(700); fired = null } }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SectionLabel("Quick actions", Modifier.weight(1f).padding(start = 4.dp))
-            if (stream.inputAccess != InputAccess.Allowed) Text("Asks the computer first", color = PmColors.TextFaint, fontSize = 12.sp)
-        }
-        QuickActions.chunked(3).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { a ->
-                    val on = fired == a.label
-                    PmTile(
-                        onClick = { a.run(); fired = a.label },
-                        modifier = Modifier.weight(1f).height(78.dp),
-                        background = if (on) PmColors.IrisBg else PmColors.Surface,
-                        border = if (on) PmColors.Iris else PmColors.Border,
-                        radius = 20.dp,
-                        padding = PaddingValues(6.dp),
-                    ) {
-                        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
-                            Icon(a.icon, contentDescription = null, tint = if (on) PmColors.IrisSoft else PmColors.Iris, modifier = Modifier.size(20.dp))
-                            Text(a.label, color = PmColors.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun DisconnectButton(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     OutlineButton(
-        "Disconnect", onClick = { StreamController.stop(context) }, icon = PmIcons.Power,
+        stringResource(Res.string.common_disconnect), onClick = { StreamController.stop(context) }, icon = PmIcons.Power,
         modifier = modifier.fillMaxWidth(), height = 52.dp,
         contentColor = PmColors.Danger, borderColor = PmColors.DangerLine,
     )

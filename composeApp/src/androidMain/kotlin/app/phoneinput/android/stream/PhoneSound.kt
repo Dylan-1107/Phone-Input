@@ -96,7 +96,7 @@ class PhoneSound(private val projection: MediaProjection, private val onEnded: (
         /** Goes on across restarts, so the computer doesn't take a new capture's first packets for late ones. */
         @Volatile var nextSeq = 0
 
-        const val TAG = "PhoneInput"
+        const val TAG = "FreeControl"
         const val CHANNELS = PhoneInputProtocol.SPEAKER_CHANNELS
         const val FRAME = PhoneInputProtocol.FRAME_SAMPLES
     }

@@ -86,7 +86,7 @@ class SpeakerPlayer {
     }
 
     private companion object {
-        const val TAG = "PhoneInput"
+        const val TAG = "FreeControl"
         const val FRAME_SAMPLES = PhoneInputProtocol.FRAME_SAMPLES * PhoneInputProtocol.SPEAKER_CHANNELS
         const val MAX_CONCEALED_FRAMES = 5
     }

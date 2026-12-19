@@ -1,4 +1,6 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask
+import java.util.zip.ZipFile
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -9,7 +11,7 @@ plugins {
 }
 
 /** App version for the APK and desktop installers; CI passes the tag (v1.2.3 → 1.2.3) with -PappVersion. */
-val appVersion = (findProperty("appVersion") as String?)?.removePrefix("v") ?: "1.4.1"
+val appVersion = (findProperty("appVersion") as String?)?.removePrefix("v") ?: "1.4.27"
 
 /** JavaCPP platform of the machine building the desktop app (installers are built on each OS). */
 val nativePlatform: String = run {
@@ -54,6 +56,7 @@ kotlin {
             implementation(compose.foundation)
             implementation(compose.material3)
             implementation(compose.ui)
+            implementation(compose.components.resources)
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.serialization.json)
         }
@@ -86,6 +89,10 @@ kotlin {
             implementation(kotlin("test"))
         }
     }
+}
+
+compose.resources {
+    packageOfResClass = "app.phoneinput.generated.resources"
 }
 
 android {
@@ -151,29 +158,77 @@ tasks.withType<Test>().configureEach {
     systemProperty("phoneinput.log", "console")
 }
 
+// Compose 打包时会清空自己的 --resource-dir。复用其应用镜像和 WiX，只替换 Windows 安装包生成步骤。
+if (nativePlatform.startsWith("windows")) {
+    tasks.withType<AbstractJPackageTask>().configureEach {
+        if (targetFormat != TargetFormat.Msi && targetFormat != TargetFormat.Exe) return@configureEach
+        val image = tasks.named<AbstractJPackageTask>(if (name.startsWith("packageRelease")) "createReleaseDistributable" else "createDistributable")
+        appImage.set(image.flatMap { it.destinationDir })
+        val jpackageModule = javaHome.map { File(it, "jmods/jdk.jpackage.jmod") }
+        inputs.file(jpackageModule)
+        actions.clear()
+        doLast {
+            // 从打包所用 JDK 提取模板，保留各版本自己的升级逻辑。
+            val template = ZipFile(jpackageModule.get()).use { zip ->
+                val entry = zip.getEntry("classes/jdk/jpackage/internal/resources/main.wxs")
+                zip.getInputStream(entry).bufferedReader().use { it.readText() }
+            }
+            val sequence = "<InstallExecuteSequence>"
+            check(sequence in template) { "当前 JDK 的 WiX 模板缺少 $sequence" }
+            val cleanup = """
+                <CustomAction Id="RemovePhoneInputStartup" Directory="TARGETDIR" Execute="deferred" Impersonate="yes" Return="ignore"
+                    ExeCommand="&quot;[System64Folder]reg.exe&quot; delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v PhoneInput /f" />
+                $sequence
+                  <Custom Action="RemovePhoneInputStartup" Before="RemoveFiles">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+            """.trimIndent()
+            temporaryDir.mkdirs()
+            temporaryDir.resolve("main.wxs").writeText(template.replace(sequence, cleanup))
+            val app = packageName.get()
+            val type = targetFormat.name.lowercase()
+            val output = destinationDir.get().asFile
+            val process = ProcessBuilder(
+                File(javaHome.get(), "bin/jpackage.exe").path, "--type", type, "--dest", output.path,
+                "--app-image", appImage.get().dir(app).asFile.path, "--resource-dir", temporaryDir.path,
+                "--name", app, "--app-version", packageVersion.get(), "--vendor", packageVendor.get(),
+                "--description", packageDescription.get(), "--license-file", licenseFile.get().asFile.path,
+                "--win-shortcut", "--win-menu", "--win-menu-group", winMenuGroup.get(),
+                "--win-upgrade-uuid", winUpgradeUuid.get(),
+            )
+            process.environment()["PATH"] = "${wixToolsetDir.get().asFile};${System.getenv("PATH")}"
+            val installer = process.redirectErrorStream(true).start()
+            val log = installer.inputStream.bufferedReader().use { it.readText() }
+            check(installer.waitFor() == 0) { "生成 $type 安装包失败\n$log" }
+            logger.lifecycle("安装包输出到 $output")
+        }
+    }
+}
+
 compose.desktop {
     application {
         mainClass = "app.phoneinput.desktop.MainKt"
 
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb, TargetFormat.Rpm)
-            packageName = "PhoneInput"
+            packageName = "FreeControl"
             windows {
+                packageVersion = appVersion
+                exePackageVersion = appVersion
+                msiPackageVersion = appVersion
                 // Fixed so each new MSI replaces the installed version (the value v1.0.0 shipped with).
                 upgradeUuid = "2CCCE26B-1393-384B-94A2-49ED8BCB690A"
                 // Start Menu entry and desktop shortcut; the .exe is jpackage's wrapper around the same MSI.
                 menu = true
-                menuGroup = "PhoneInput"
+                menuGroup = "随心控"
                 shortcut = true
                 // Shell icon for the .exe, shortcuts and Add/Remove Programs (the window/tray icon is drawn in code).
                 iconFile.set(project.file("packaging/icon.ico"))
             }
             packageVersion = appVersion
-            description = "Use your phone as a microphone"
-            vendor = "Dr-At0mic"
+            description = "FreeControl - turn your Android phone into your PC's microphone, speaker, mouse and keyboard"
+            vendor = "OuO1107"
             licenseFile.set(rootProject.file("LICENSE"))
             linux {
-                packageName = "phoneinput"
+                packageName = "freecontrol"
                 appCategory = "sound"
                 menuGroup = "AudioVideo;Audio;"
                 debMaintainer = "92196795+Dr-At0mic@users.noreply.github.com"

@@ -7,15 +7,15 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
 /**
- * Minimal file + console log. Windows: %LOCALAPPDATA%\PhoneInput\logs\phoneinput.log,
- * Linux: ~/.local/state/phoneinput/phoneinput.log. Rotated to phoneinput.log.1 above 1 MB.
+ * Minimal file + console log. Windows: %LOCALAPPDATA%\FreeControl\logs\freecontrol.log,
+ * Linux: ~/.local/state/freecontrol/freecontrol.log. Rotated to freecontrol.log.1 above 1 MB.
  */
 object Log {
     val file: File = run {
-        val dir = System.getenv("LOCALAPPDATA")?.let { File(it, "PhoneInput/logs") }
-            ?: File(System.getProperty("user.home"), ".local/state/phoneinput")
+        val dir = System.getenv("LOCALAPPDATA")?.let { File(it, "FreeControl/logs") }
+            ?: File(System.getProperty("user.home"), ".local/state/freecontrol")
         dir.mkdirs()
-        File(dir, "phoneinput.log")
+        File(dir, "freecontrol.log")
     }
     private val time = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS")
 

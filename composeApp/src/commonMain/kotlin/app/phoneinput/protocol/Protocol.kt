@@ -1,7 +1,7 @@
 package app.phoneinput.protocol
 
 /**
- * PhoneInput wire protocol (UDP, big-endian header, little-endian PCM).
+ * FreeControl wire protocol (UDP, big-endian header, little-endian PCM).
  *
  * Every datagram starts with a 4-byte header: 'P' 'I' <version> <type>.
  * The phone discovers computers by broadcasting [Packet.Discover] to [DISCOVERY_PORT];
@@ -13,6 +13,8 @@ package app.phoneinput.protocol
 object PhoneInputProtocol {
     const val VERSION = 2
     const val AUDIO_PORT = 5823
+    const val OFFICE_AUDIO_PORT = 15823
+    const val OFFICE_SCREEN_PORT = 15826
     const val DISCOVERY_PORT = 5824
 
     /**
@@ -101,9 +103,10 @@ sealed class Packet {
         val deviceName: String,
         /** Bit set of [Codec.bit]; PCM is always supported. */
         val codecs: Int = Codec.Pcm.bit,
+        val viewerTrust: Boolean = false,
     ) : Packet()
 
-    data class HelloAck(val sessionId: Int, val accepted: Boolean, val codec: Codec = Codec.Pcm) : Packet()
+    data class HelloAck(val sessionId: Int, val accepted: Boolean, val codec: Codec = Codec.Pcm, val viewerTrust: Boolean = false) : Packet()
 
     class Audio(val sessionId: Int, val seq: Int, val samples: ShortArray) : Packet()
 
@@ -145,7 +148,14 @@ sealed class Packet {
     data class InputRequest(val sessionId: Int, val clientId: String) : Packet()
 
     /** Desktop → phone: answer to [InputRequest] (and to [Input] while not allowed). */
-    data class InputState(val sessionId: Int, val access: InputAccess, val message: String) : Packet()
+    data class InputState(val sessionId: Int, val access: InputAccess, val message: String, val quickNonce: Long = 0) : Packet()
+
+    class QuickRequest(
+        val sessionId: Int, val requestId: Long, val kind: QuickKind, val argument: String,
+        val publicKey: ByteArray, val signature: ByteArray,
+    ) : Packet()
+
+    data class QuickReply(val sessionId: Int, val requestId: Long, val status: QuickStatus, val exitCode: Int = 0) : Packet()
 
     /**
      * Desktop → phone: asks to show this phone's screen on the computer (and, with [control], to
@@ -203,6 +213,8 @@ object PacketCodec {
     private const val TYPE_SCREEN_COMMAND = 20
     private const val TYPE_SCREEN_OFFER = 21
     private const val TYPE_PHONE_AUDIO = 22
+    private const val TYPE_QUICK_REQUEST = 23
+    private const val TYPE_QUICK_REPLY = 24
 
     private const val EV_BUTTON = 1
     private const val EV_KEY = 2
@@ -237,12 +249,14 @@ object PacketCodec {
                 w.u8(packet.channels)
                 w.str(packet.deviceName)
                 w.u8(packet.codecs)
+                if (packet.viewerTrust) w.u8(1)
             }
             is Packet.HelloAck -> {
                 w.u8(TYPE_HELLO_ACK)
                 w.i32(packet.sessionId)
                 w.u8(if (packet.accepted) 1 else 0)
                 w.u8(packet.codec.id)
+                if (packet.viewerTrust) w.u8(1)
             }
             is Packet.Audio -> {
                 w.u8(TYPE_AUDIO)
@@ -312,6 +326,28 @@ object PacketCodec {
                 w.i32(packet.sessionId)
                 w.u8(packet.access.code)
                 w.longStr(packet.message)
+                if (packet.quickNonce != 0L) w.i64(packet.quickNonce)
+            }
+            is Packet.QuickRequest -> {
+                w.u8(TYPE_QUICK_REQUEST)
+                w.i32(packet.sessionId)
+                w.i64(packet.requestId)
+                w.u8(packet.kind.code)
+                val argument = packet.argument.encodeToByteArray(throwOnInvalidSequence = true)
+                require(argument.size <= QuickKind.MAX_BYTES && packet.publicKey.size <= 128 && packet.signature.size <= 96)
+                w.u16(argument.size)
+                w.bytes(argument)
+                w.u8(packet.publicKey.size)
+                w.bytes(packet.publicKey)
+                w.u8(packet.signature.size)
+                w.bytes(packet.signature)
+            }
+            is Packet.QuickReply -> {
+                w.u8(TYPE_QUICK_REPLY)
+                w.i32(packet.sessionId)
+                w.i64(packet.requestId)
+                w.u8(packet.status.code)
+                w.i32(packet.exitCode)
             }
             is Packet.ScreenAsk -> {
                 w.u8(TYPE_SCREEN_ASK)
@@ -351,7 +387,7 @@ object PacketCodec {
         return w.toByteArray()
     }
 
-    /** Returns null for anything that is not a well-formed PhoneInput packet of our version. */
+    /** Returns null for anything that is not a well-formed FreeControl packet of our version. */
     fun decode(data: ByteArray, length: Int = data.size): Packet? = try {
         val r = ByteReader(data, length.coerceAtMost(data.size))
         if (r.u8() != MAGIC_0 || r.u8() != MAGIC_1 || r.u8() != PhoneInputProtocol.VERSION) {
@@ -360,8 +396,8 @@ object PacketCodec {
             when (r.u8()) {
                 TYPE_DISCOVER -> Packet.Discover(r.i32())
                 TYPE_ANNOUNCE -> Packet.Announce(r.i32(), r.u16(), HostOs.of(r.u8()), r.str())
-                TYPE_HELLO -> Packet.Hello(r.i32(), r.i32(), r.u8(), r.str(), (r.optU8() ?: 0) or Codec.Pcm.bit)
-                TYPE_HELLO_ACK -> Packet.HelloAck(r.i32(), r.u8() == 1, Codec.of(r.optU8() ?: Codec.Pcm.id))
+                TYPE_HELLO -> Packet.Hello(r.i32(), r.i32(), r.u8(), r.str(), (r.optU8() ?: 0) or Codec.Pcm.bit, r.optU8() == 1)
+                TYPE_HELLO_ACK -> Packet.HelloAck(r.i32(), r.u8() == 1, Codec.of(r.optU8() ?: Codec.Pcm.id), r.optU8() == 1)
                 TYPE_AUDIO -> Packet.Audio(r.i32(), r.i32(), r.pcm16le())
                 TYPE_OPUS_AUDIO -> Packet.OpusAudio(r.i32(), r.i32(), r.rest())
                 TYPE_SPEAKER_REQUEST -> Packet.SpeakerRequest(r.i32(), r.u8() == 1)
@@ -383,7 +419,26 @@ object PacketCodec {
                     Packet.Input(id, dx, dy, sx, sy, List(n) { readEvent(r) }.filterNotNull())
                 }
                 TYPE_INPUT_REQUEST -> Packet.InputRequest(r.i32(), r.str())
-                TYPE_INPUT_STATE -> Packet.InputState(r.i32(), InputAccess.of(r.u8()), r.longStr())
+                TYPE_INPUT_STATE -> Packet.InputState(r.i32(), InputAccess.of(r.u8()), r.longStr(), r.optI64() ?: 0L)
+                TYPE_QUICK_REQUEST -> {
+                    val session = r.i32()
+                    val request = r.i64()
+                    val kind = r.u8().let { code -> QuickKind.entries.firstOrNull { it.code == code } } ?: throw MalformedPacketException()
+                    val size = r.u16()
+                    if (size > QuickKind.MAX_BYTES) throw MalformedPacketException()
+                    val argument = try {
+                        r.take(size).decodeToString(throwOnInvalidSequence = true)
+                    } catch (_: CharacterCodingException) {
+                        throw MalformedPacketException()
+                    }
+                    Packet.QuickRequest(session, request, kind, argument, r.take(r.u8()), r.take(r.u8()))
+                }
+                TYPE_QUICK_REPLY -> {
+                    val session = r.i32()
+                    val request = r.i64()
+                    val status = r.u8().let { code -> QuickStatus.entries.firstOrNull { it.code == code } } ?: throw MalformedPacketException()
+                    Packet.QuickReply(session, request, status, r.i32())
+                }
                 TYPE_SCREEN_ASK -> Packet.ScreenAsk(r.i32(), r.i32(), r.u8() == 1)
                 TYPE_SCREEN_ANSWER -> {
                     val id = r.i32()
@@ -541,6 +596,7 @@ private class ByteReader(private val buf: ByteArray, private val end: Int) {
 
     /** A trailing field added in a later build; null when the sender didn't include it. */
     fun optU8(): Int? = if (pos < end) u8() else null
+    fun optI64(): Long? = if (pos < end) i64() else null
 
     fun u16(): Int = (u8() shl 8) or u8()
 

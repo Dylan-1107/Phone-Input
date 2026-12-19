@@ -21,7 +21,7 @@ object StorePackage {
         }.getOrDefault(false)
     }
 
-    /** Phone Input in the Microsoft Store (Partner Center Store ID). */
+    /** FreeControl in the Microsoft Store (Partner Center Store ID). */
     private const val STORE_ID = "9P9P5HVNBCF3"
 
     /**

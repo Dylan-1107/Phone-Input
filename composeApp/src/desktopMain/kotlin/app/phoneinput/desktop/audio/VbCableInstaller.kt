@@ -19,14 +19,14 @@ sealed class InstallState {
 
 /**
  * Fetches the official VB-CABLE driver pack from vb-audio.com and opens VB-Audio's own setup
- * (elevated, via UAC) so the user installs it from inside PhoneInput.
+ * (elevated, via UAC) so the user installs it from inside FreeControl.
  *
  * The VB-CABLE license forbids integrating its package into another installer without the
- * author's agreement, so PhoneInput never bundles it or installs it silently: the user still
+ * author's agreement, so FreeControl never bundles it or installs it silently: the user still
  * sees and confirms VB-Audio's setup.
  */
 class VbCableInstaller(
-    private val workDir: File = File(System.getProperty("java.io.tmpdir"), "PhoneInput/vbcable"),
+    private val workDir: File = File(System.getProperty("java.io.tmpdir"), "FreeControl/vbcable"),
 ) {
     /** Downloads, verifies and launches setup. Blocks until setup closes. Returns false if cancelled. */
     fun run(onProgress: (Float?) -> Unit): Boolean {
@@ -50,7 +50,7 @@ class VbCableInstaller(
         val conn = URI(PACK_URL).toURL().openConnection() as HttpURLConnection
         conn.connectTimeout = 15_000
         conn.readTimeout = 30_000
-        conn.setRequestProperty("User-Agent", "PhoneInput")
+        conn.setRequestProperty("User-Agent", "FreeControl")
         try {
             if (conn.responseCode != 200) throw IOException("Download failed (HTTP ${conn.responseCode}).")
             val total = conn.contentLengthLong.takeIf { it > 0 }

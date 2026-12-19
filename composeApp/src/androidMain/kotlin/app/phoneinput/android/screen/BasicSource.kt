@@ -28,7 +28,7 @@ import kotlin.concurrent.thread
 /**
  * Basic mode: this phone's screen to the computer without USB debugging. Android's screen recording
  * consent gives a [MediaProjection]; its picture goes through the H.264 encoder over an encrypted
- * connection ([SecureChannel]) to the computer's [ScreenWire.SCREEN_PORT]. The computer's clicks
+ * connection ([SecureChannel]) to the computer's [Host.screenPort]. The computer's clicks
  * come back and go to [ControlService] (if it's on) while control is allowed.
  */
 class BasicSource(
@@ -72,7 +72,7 @@ class BasicSource(
         val s = Socket()
         socket = s
         s.tcpNoDelay = true
-        s.connect(InetSocketAddress(address, ScreenWire.SCREEN_PORT), 5_000)
+            s.connect(InetSocketAddress(address, host.screenPort), if (host.remoteOffice) 15_000 else 5_000)
         val ch = SecureChannel.handshake(s.getInputStream(), s.getOutputStream(), initiator = true)
         StreamController.update { it.copy(screenCode = ch.code) }
         val out = ch.output
@@ -121,7 +121,7 @@ class BasicSource(
         val dpi = context.resources.displayMetrics.densityDpi
         val vd = display
         if (vd == null) {
-            display = projection.createVirtualDisplay("PhoneInput", vw, vh, dpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, null)
+            display = projection.createVirtualDisplay("随心控", vw, vh, dpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, null)
         } else {
             // A projection may make only one virtual display (Android 14+): reuse it.
             vd.resize(vw, vh, dpi)
@@ -222,7 +222,7 @@ class BasicSource(
     }
 
     private companion object {
-        const val TAG = "PhoneInput"
+        const val TAG = "FreeControl"
         const val MAX_SIZE = 1600
         const val BITRATE = 6_000_000
     }

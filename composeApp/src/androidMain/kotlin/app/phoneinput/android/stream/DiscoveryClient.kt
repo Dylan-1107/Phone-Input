@@ -17,7 +17,7 @@ import kotlin.concurrent.thread
 import kotlin.random.Random
 
 /**
- * Finds PhoneInput desktops on the local network: broadcasts a Discover probe every 1.5 s and
+ * Finds FreeControl desktops on the local network: broadcasts a Discover probe every 1.5 s and
  * collects the unicast Announce replies. Hosts not heard from for 6 s drop off the list.
  */
 class DiscoveryClient {

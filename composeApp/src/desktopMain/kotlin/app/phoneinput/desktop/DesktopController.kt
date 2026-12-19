@@ -1,5 +1,7 @@
 package app.phoneinput.desktop
 
+import app.phoneinput.generated.resources.*
+import org.jetbrains.compose.resources.getString
 import app.phoneinput.desktop.input.InputInjector
 import app.phoneinput.desktop.input.InputRouter
 import app.phoneinput.desktop.input.LinuxUinput
@@ -12,6 +14,8 @@ import app.phoneinput.desktop.audio.VbCableInstaller
 import app.phoneinput.desktop.audio.VirtualMic
 import app.phoneinput.desktop.audio.VirtualMicStatus
 import app.phoneinput.desktop.net.DiscoveryResponder
+import app.phoneinput.desktop.net.OfficeAccess
+import app.phoneinput.desktop.net.OfficeRelay
 import app.phoneinput.desktop.net.HostInfo
 import app.phoneinput.desktop.net.StreamServer
 import app.phoneinput.desktop.net.AdbBridge
@@ -22,8 +26,10 @@ import app.phoneinput.desktop.net.UsbStatus
 import app.phoneinput.desktop.screen.ScreenController
 import app.phoneinput.desktop.share.DisplayChoice
 import app.phoneinput.desktop.share.PcShareServer
+import app.phoneinput.desktop.share.receiveAttachment
 import app.phoneinput.desktop.share.ShareRequest
 import app.phoneinput.desktop.share.ShareSession
+import app.phoneinput.desktop.share.ViewerGrant
 import app.phoneinput.desktop.screen.ScreenUi
 import app.phoneinput.protocol.ControlMsg
 import app.phoneinput.desktop.win.Autostart
@@ -69,7 +75,7 @@ data class DesktopState(
     val gainDb: Float = 0f,
     val monitor: Boolean = false,
     val virtualMic: VirtualMicStatus = VirtualMicStatus.Checking,
-    /** PhoneInput can fetch and launch the driver setup itself (Windows / VB-CABLE). */
+    /** FreeControl can fetch and launch the driver setup itself (Windows / VB-CABLE). */
     val canInstallDriver: Boolean = false,
     val driverInstall: InstallState = InstallState.Idle,
     val outputError: Boolean = false,
@@ -79,11 +85,12 @@ data class DesktopState(
     val update: UpdateState = UpdateState.Idle,
     /** Look for updates on start and every few hours, and download them in the background. */
     val autoUpdate: Boolean = true,
-    /** Installed Windows builds only: a sign-in entry starts PhoneInput hidden in the tray. */
+    /** Installed Windows builds only: a sign-in entry starts FreeControl hidden in the tray. */
     val startWithWindows: Boolean = false,
+    val startupChangeFailed: Boolean = false,
     /** The user chose "Later" for this version; the banner stays hidden until a newer one appears. */
     val dismissedUpdate: AppVersion? = null,
-    /** Linux: running the command that gives PhoneInput access to /dev/uinput. */
+    /** Linux: running the command that gives FreeControl access to /dev/uinput. */
     val enablingInput: Boolean = false,
     /** The phone window (a phone's screen on this computer); null while closed. */
     val screen: ScreenUi? = null,
@@ -97,6 +104,7 @@ data class DesktopState(
     /** Phones asking to see this computer's screen, and phones that see it. */
     val shareRequests: List<ShareRequest> = emptyList(),
     val shareSessions: List<ShareSession> = emptyList(),
+    val trustedViewers: Map<String, ViewerGrant> = emptyMap(),
     val displays: List<DisplayChoice> = emptyList(),
 ) {
     /** Phones waiting for the user to allow mouse and keyboard control. */
@@ -131,6 +139,7 @@ class DesktopController : AutoCloseable {
     val state: StateFlow<DesktopState> = _state.asStateFlow()
 
     private val server = StreamServer()
+    private var officeRelay: OfficeRelay? = null
     private val discovery = DiscoveryResponder(hostName, HostInfo.os, audioPort = { server.boundPort })
     @Volatile
     private var virtualMic: VirtualMic? = null
@@ -173,7 +182,15 @@ class DesktopController : AutoCloseable {
     private val phoneSound = app.phoneinput.desktop.audio.PhoneSoundPlayer()
 
     /** This computer's screen on phones (and Basic-mode phones sending theirs). */
+    private val viewerPrefs = prefs.node("trustedViewers")
     private val share = PcShareServer(
+        initialViewers = viewerPrefs.keys().mapNotNull { id ->
+            ViewerGrant.decode(viewerPrefs.get(id, ""))?.let { id to it }
+        }.toMap(),
+        saveViewer = { id, grant ->
+            if (grant == null) viewerPrefs.remove(id) else viewerPrefs.put(id, grant.encode())
+            viewerPrefs.flush()
+        },
         typeText = { text -> inputRouter?.injector?.text(text) },
         tapKey = { code, mods -> inputRouter?.injector?.tap(code, mods) },
         scrollWheel = { h, v ->
@@ -181,17 +198,19 @@ class DesktopController : AutoCloseable {
             injector?.scroll(h, v)
             injector != null
         },
+        isConnectedPeer = { address -> server.snapshot.value.connected.any { it.address == address } },
+        onAttachment = { channel, proof -> receiveAttachment(channel, proof, server::allowsAttachment) },
         onSource = { conn -> screen.openBasic(conn) },
     )
-    private val bluetooth = BluetoothBridge(server, HostInfo.os, "PhoneInput on $hostName") { status -> _state.update { it.copy(bluetooth = status) } }
+    private val bluetooth = BluetoothBridge(server, HostInfo.os, "随心控 on $hostName") { status -> _state.update { it.copy(bluetooth = status) } }
 
     /**
-     * Claims both UDP ports exclusively. False means another program (usually another PhoneInput,
+     * Claims both UDP ports exclusively. False means another program (usually another FreeControl,
      * maybe hidden in the tray) holds them; nothing is left bound in that case.
      */
     fun bindPorts(): Boolean = try {
         server.bind()
-        discovery.bind()
+        if (OfficeAccess.discovery) discovery.bind()
         try {
             share.bind()
         } catch (e: BindException) {
@@ -207,9 +226,24 @@ class DesktopController : AutoCloseable {
     }
 
     fun start() {
-        Log.i("PhoneInput ${DesktopInstaller.currentVersion ?: "dev"} (${if (StorePackage.isPackaged) "Microsoft Store" else "GitHub"} build) starting on ${HostInfo.os} as $hostName, LAN ${_state.value.addresses}")
+        Log.i("随心控 ${DesktopInstaller.currentVersion ?: "dev"} (${if (StorePackage.isPackaged) "Microsoft Store" else "GitHub"} build) starting on ${HostInfo.os} as $hostName, LAN ${_state.value.addresses}")
         server.start()
-        discovery.start()
+        if (OfficeAccess.discovery) discovery.start()
+        if (System.getProperty("phoneinput.office") != null) scope.launch(Dispatchers.IO) {
+            while (isActive) {
+                try {
+                    OfficeRelay.configured()?.use { relay ->
+                        officeRelay = relay
+                        relay.start()
+                        kotlinx.coroutines.awaitCancellation()
+                    }
+                    return@launch
+                } catch (failure: java.io.IOException) {
+                    Log.w("等待家里网络就绪 ${failure.message}")
+                    delay(5_000)
+                }
+            }
+        }
         adb.start()
         share.start()
         bluetooth.start()
@@ -233,6 +267,7 @@ class DesktopController : AutoCloseable {
             share.requests.collect { r -> _state.update { it.copy(shareRequests = r, displays = if (r.isNotEmpty()) share.displays else it.displays) } }
         }
         scope.launch { share.sessions.collect { s -> _state.update { it.copy(shareSessions = s) } } }
+        scope.launch { share.viewers.collect { v -> _state.update { it.copy(trustedViewers = v) } } }
 
         scope.launch {
             while (isActive) {
@@ -268,7 +303,8 @@ class DesktopController : AutoCloseable {
                 val bad = (now.concealed - last.concealed) + (now.dropped - last.dropped)
                 last = now
                 val loss = if (good + bad > 0) 100f * bad / (good + bad) else 0f
-                _state.update { it.copy(bufferMs = server.bufferedMs(), lossPercent = loss) }
+                val networkError = listOfNotNull(server.checkHealth(), discovery.checkHealth()).joinToString("；").ifEmpty { null }
+                _state.update { it.copy(bufferMs = server.bufferedMs(), lossPercent = loss, serverError = networkError) }
                 if (++tick % 10 == 0) _state.update { it.copy(addresses = HostInfo.lanAddresses()) }
             }
         }
@@ -302,14 +338,14 @@ class DesktopController : AutoCloseable {
                     if (p != null && p >= 1f) _state.update { it.copy(driverInstall = InstallState.WaitingForSetup) }
                 }
                 if (!completed) {
-                    InstallState.Failed("Setup was cancelled. Windows needs your permission to install the driver.")
+                    InstallState.Failed(getString(Res.string.driver_cancelled))
                 } else {
                     detectVirtualMic()
                     if (_state.value.virtualMic.ready) InstallState.Idle else InstallState.NeedsRestart
                 }
             } catch (e: Exception) {
                 Log.e("VB-CABLE install failed", e)
-                InstallState.Failed(e.message ?: "Couldn't install VB-CABLE.")
+                InstallState.Failed(e.message ?: getString(Res.string.driver_failed))
             }
             _state.update { it.copy(driverInstall = next) }
         }
@@ -327,7 +363,7 @@ class DesktopController : AutoCloseable {
 
     fun downloadUpdate() = updater.download()
 
-    /** Quits PhoneInput, installs the downloaded version and starts it again. */
+    /** Quits FreeControl, installs the downloaded version and starts it again. */
     fun installUpdate() = updater.install()
 
     fun dismissUpdate() {
@@ -346,7 +382,8 @@ class DesktopController : AutoCloseable {
     }
 
     fun setStartWithWindows(on: Boolean) {
-        if (Autostart.setEnabled(on)) _state.update { it.copy(startWithWindows = on) }
+        val success = Autostart.setEnabled(on)
+        _state.update { it.copy(startWithWindows = if (success) on else it.startWithWindows, startupChangeFailed = !success) }
     }
 
     fun setMuted(muted: Boolean) = _state.update { it.copy(muted = muted) }
@@ -374,7 +411,7 @@ class DesktopController : AutoCloseable {
     /** Answers a phone's request to control the mouse and keyboard (remembered for next time), or revokes it. */
     fun setControl(sessionId: Int, allowed: Boolean) = server.setControl(sessionId, allowed)
 
-    /** Linux: installs a udev rule (with the user's password via pkexec) so PhoneInput can use /dev/uinput. */
+    /** Linux: installs a udev rule (with the user's password via pkexec) so FreeControl can use /dev/uinput. */
     fun enableInput() {
         if (HostInfo.os != HostOs.Linux || _state.value.enablingInput) return
         _state.update { it.copy(enablingInput = true) }
@@ -405,6 +442,8 @@ class DesktopController : AutoCloseable {
     fun answerShare(id: Int, allow: Boolean, control: Boolean, display: Int) = share.answer(id, allow, control, display)
 
     fun stopShare(id: Int) = share.stop(id)
+
+    fun forgetViewer(identity: String) = share.forgetViewer(identity)
 
     fun setShareControl(id: Int, on: Boolean) = share.setControl(id, on)
 
@@ -472,7 +511,8 @@ class DesktopController : AutoCloseable {
     }
 
     override fun close() {
-        Log.i("PhoneInput closing")
+        Log.i("随心控 closing")
+        officeRelay?.close()
         screen.close()
         share.close()
         phoneSound.close()

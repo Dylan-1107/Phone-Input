@@ -117,7 +117,7 @@ internal object WindowsRfcomm {
 
             val record = serviceRecord(serviceName, addr)
             if (api.WSASetServiceW(record.query, RNRSERVICE_REGISTER, 0) != 0) {
-                throw unavailable("advertise the PhoneInput service", api.WSAGetLastError())
+                throw unavailable("advertise the FreeControl service", api.WSAGetLastError())
             }
             Log.i("Bluetooth: listening on RFCOMM channel $channel, SDP record published")
             return Server(api, s, channel, record)
@@ -142,7 +142,7 @@ internal object WindowsRfcomm {
         val query = WsaQuerySet().apply {
             dwSize = size()
             lpszServiceInstanceName = WString(name)
-            lpszComment = WString("PhoneInput microphone stream")
+            lpszComment = WString("FreeControl microphone stream")
             lpServiceClassId = guid
             dwNameSpace = NS_BTH
             dwNumberOfCsAddrs = 1

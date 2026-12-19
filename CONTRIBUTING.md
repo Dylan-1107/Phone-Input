@@ -1,4 +1,4 @@
-# Contributing to PhoneInput
+# Contributing to 随心控（FreeControl）
 
 Thanks for helping out. This guide covers setting up, making a change and getting it merged.
 
@@ -33,7 +33,8 @@ Toolchain constraints:
 - **Protocol changes must stay compatible.** Older builds must keep working (see how the optional codec byte in `HelloAck` falls back to PCM). If you can't stay compatible, bump the protocol version in `protocol/Protocol.kt` and update the Protocol section of the README.
 - **No hardcoded business values.** Ports, rates and limits belong in named constants or configuration.
 - **UI**: use the theme tokens and shared components in `commonMain/ui` rather than one-off colors and sizes.
-- **Third-party code**: check the license first. VB-CABLE, for example, may not be bundled; PhoneInput only downloads VB-Audio's own setup for the user to run.
+- **Third-party code**: check the license first. VB-CABLE, for example, may not be bundled; FreeControl only downloads VB-Audio's own setup for the user to run.
+- **Product name vs. compatibility identifiers**: user-visible text must say 随心控 / FreeControl. Do not rename internal compatibility identifiers (`app.phoneinput`, `phoneinput://`, `PhoneInputProtocol`, wire magic, `X-PhoneInput-Path`, `upgradeUuid`, registry value `PhoneInput`, etc.) unless you also keep old clients and settings working.
 
 ## Tests
 
@@ -60,4 +61,4 @@ Open an issue with:
 
 - OS and version, phone model and Android version, link type (Wi-Fi / USB / Bluetooth).
 - Steps to reproduce, and what you expected.
-- Logs: desktop `%LOCALAPPDATA%\PhoneInput\logs\phoneinput.log` (Linux: `~/.local/state/phoneinput/phoneinput.log`) and `adb logcat -s PhoneInput` from the phone.
+- Logs: desktop `%LOCALAPPDATA%\FreeControl\logs\freecontrol.log` (Linux: `~/.local/state/freecontrol/freecontrol.log`) and `adb logcat -s FreeControl` from the phone.

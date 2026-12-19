@@ -1,5 +1,7 @@
 package app.phoneinput.secure
 
+import app.phoneinput.protocol.ControlMsg
+import app.phoneinput.protocol.ScreenWire
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -8,8 +10,11 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.KeyFactory
+import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.MessageDigest
+import java.security.Signature
+import java.util.Base64
 import java.security.spec.ECGenParameterSpec
 import java.security.spec.X509EncodedKeySpec
 import javax.crypto.Cipher
@@ -37,9 +42,64 @@ class SecureChannel private constructor(
     receiveKey: ByteArray,
     /** Six digits both sides show; equal codes mean the channel wasn't intercepted. */
     val code: String,
+    private val transcript: ByteArray,
 ) {
     val input: InputStream = RecordInput(DataInputStream(rawIn), receiveKey)
     val output: OutputStream = RecordOutput(DataOutputStream(rawOut), sendKey)
+
+    // 签名绑定本次握手双方的新公钥。六位码只用于首次人工核对，不充当永久凭证。
+    private fun Signature.bindViewer() {
+        update("PhoneInput viewer v1".toByteArray())
+        update(transcript)
+    }
+
+    internal fun viewerHello(name: String, control: Boolean, keys: KeyPair?): ControlMsg.ViewHello {
+        val hello = ControlMsg.ViewHello(ScreenWire.VERSION, name, control)
+        if (keys == null) return hello
+        val signer = Signature.getInstance("SHA256withECDSA")
+        signer.initSign(keys.private)
+        signer.bindViewer()
+        val encoder = Base64.getEncoder()
+        return hello.copy(publicKey = encoder.encodeToString(keys.public.encoded), signature = encoder.encodeToString(signer.sign()))
+    }
+
+    /** 老客户端没有持久身份，仍须人工允许。带签名但校验失败的连接直接终止。 */
+    internal fun verifiedViewer(hello: ControlMsg.ViewHello): String? {
+        if (hello.publicKey.isEmpty() && hello.signature.isEmpty()) return null
+        val decoder = Base64.getDecoder()
+        val key = decoder.decode(hello.publicKey)
+        val verifier = Signature.getInstance("SHA256withECDSA")
+        verifier.initVerify(KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(key)))
+        verifier.bindViewer()
+        if (!verifier.verify(decoder.decode(hello.signature))) throw IOException("Invalid viewer signature")
+        return QuickSignature.identity(key)
+    }
+
+    // 与查看桌面的签名分域，任何一端都不能把查看握手转作文件上传授权。
+    private fun Signature.bindAttachment() {
+        update("PhoneInput LocalSend v2".toByteArray())
+        update(transcript)
+    }
+
+    internal fun attachmentProof(keys: KeyPair): ByteArray {
+        val signer = Signature.getInstance("SHA256withECDSA")
+        signer.initSign(keys.private)
+        signer.bindAttachment()
+        val key = keys.public.encoded
+        return byteArrayOf(key.size.toByte()) + key + signer.sign()
+    }
+
+    internal fun verifyAttachment(proof: ByteArray): String {
+        require(proof.size in 2..512)
+        val end = 1 + (proof[0].toInt() and 255)
+        require(end < proof.size)
+        val key = proof.copyOfRange(1, end)
+        val verifier = Signature.getInstance("SHA256withECDSA")
+        verifier.initVerify(KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(key)))
+        verifier.bindAttachment()
+        if (!verifier.verify(proof, end, proof.size - end)) throw IOException("附件签名无效")
+        return QuickSignature.identity(key)
+    }
 
     companion object {
         private val MAGIC = byteArrayOf('P'.code.toByte(), 'I'.code.toByte(), 'S'.code.toByte(), 'C'.code.toByte())
@@ -67,9 +127,9 @@ class SecureChannel private constructor(
             val din = DataInputStream(rawIn)
             val magic = ByteArray(4)
             din.readFully(magic)
-            if (!magic.contentEquals(MAGIC)) throw IOException("Not a PhoneInput screen connection")
+            if (!magic.contentEquals(MAGIC)) throw IOException("Not a FreeControl screen connection")
             val version = din.readUnsignedByte()
-            if (version != VERSION) throw IOException("The other side uses a different PhoneInput version ($version)")
+            if (version != VERSION) throw IOException("The other side uses a different FreeControl version ($version)")
             val len = din.readUnsignedShort()
             if (len !in 64..512) throw IOException("Bad key")
             val theirs = ByteArray(len)
@@ -90,9 +150,9 @@ class SecureChannel private constructor(
             val codeBits = okm.copyOfRange(64, 72).fold(0L) { acc, x -> (acc shl 8) or (x.toLong() and 0xff) }
             val code = ((codeBits ushr 1) % 1_000_000).toString().padStart(6, '0')
             return if (initiator) {
-                SecureChannel(rawIn, rawOut, toResponder, toInitiator, code)
+                SecureChannel(rawIn, rawOut, toResponder, toInitiator, code, salt)
             } else {
-                SecureChannel(rawIn, rawOut, toInitiator, toResponder, code)
+                SecureChannel(rawIn, rawOut, toInitiator, toResponder, code, salt)
             }
         }
 

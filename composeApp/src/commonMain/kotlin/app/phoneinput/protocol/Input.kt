@@ -61,7 +61,7 @@ enum class InputAction(val code: Int) {
 
 /** Whether the computer lets this phone control its mouse and keyboard. */
 enum class InputAccess(val code: Int) {
-    /** This computer can't inject input (e.g. macOS, or an old PhoneInput). */
+    /** This computer can't inject input (e.g. macOS, or an old FreeControl). */
     Unsupported(0),
 
     /** Waiting for the user to answer on the computer. */

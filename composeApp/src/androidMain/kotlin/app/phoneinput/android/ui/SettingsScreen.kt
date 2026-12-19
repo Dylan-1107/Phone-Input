@@ -1,5 +1,16 @@
 package app.phoneinput.android.ui
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.saveable.rememberSaveable
+import app.phoneinput.R
+import app.phoneinput.android.stream.StreamController
+
 import app.phoneinput.ui.components.rise
 import app.phoneinput.ui.theme.PmRadius
 import androidx.compose.foundation.border
@@ -55,10 +66,13 @@ import app.phoneinput.ui.components.SectionLabel
 import app.phoneinput.ui.components.SwitchRow
 import app.phoneinput.ui.icons.PmIcons
 import app.phoneinput.ui.theme.PmColors
+import app.phoneinput.generated.resources.*
+import org.jetbrains.compose.resources.stringResource
 
 @Composable
 fun SettingsScreen(settings: AppSettings, onBack: () -> Unit, onGuide: () -> Unit) {
     val mic by settings.micSource.collectAsState()
+    val floating by settings.floatingMic.state.collectAsState()
     val ns by settings.noiseSuppression.collectAsState()
     val aec by settings.echoCancellation.state.collectAsState()
     val agc by settings.autoGain.state.collectAsState()
@@ -83,93 +97,107 @@ fun SettingsScreen(settings: AppSettings, onBack: () -> Unit, onGuide: () -> Uni
     var nsPickerOpen by remember { mutableStateOf(false) }
     var micPickerOpen by remember { mutableStateOf(false) }
 
-    CollapsingPage("Settings", onBack = onBack) {
+    CollapsingPage(stringResource(Res.string.common_settings), onBack = onBack) {
       Column(verticalArrangement = Arrangement.spacedBy(22.dp)) {
 
-        Group("Audio", 0, PmColors.Accent) {
-            NavRow("Microphone", subtitle = mic.label, onClick = { micPickerOpen = true })
+        Group(stringResource(Res.string.settings_audio), 0, PmColors.Accent) {
+            FloatingMicSetting(settings, floating)
+            RowDivider()
+            NavRow(stringResource(Res.string.common_microphone), subtitle = mic.localizedLabel(), onClick = { micPickerOpen = true })
             RowDivider()
             SwitchRow(
-                "Compression",
+                stringResource(Res.string.settings_compression),
                 compression,
                 settings.compression::set,
-                subtitle = if (compression) "Opus, 48 kHz mono · 8× less data, steadier over USB and Bluetooth" else "Uncompressed 48 kHz 16-bit PCM",
+                subtitle = if (compression) stringResource(Res.string.settings_compression_on) else stringResource(Res.string.settings_compression_off),
             )
             RowDivider()
-            NavRow("Noise suppression", subtitle = "${ns.label}: ${ns.description}", onClick = { nsPickerOpen = true })
+            NavRow(stringResource(Res.string.settings_noise_suppression), subtitle = stringResource(
+                Res.string.settings_ns_value,
+                stringResource(when (ns) {
+                    NoiseSuppression.Off -> Res.string.common_ns_off
+                    NoiseSuppression.Low -> Res.string.settings_ns_light
+                    NoiseSuppression.High -> Res.string.settings_ns_strong
+                }),
+                stringResource(when (ns) {
+                    NoiseSuppression.Off -> Res.string.settings_ns_off_desc
+                    NoiseSuppression.Low -> Res.string.settings_ns_light_desc
+                    NoiseSuppression.High -> Res.string.settings_ns_strong_desc
+                }),
+            ), onClick = { nsPickerOpen = true })
             RowDivider()
-            SwitchRow("Echo cancellation", aec, settings.echoCancellation::set, subtitle = "Use when the computer plays sound out loud")
+            SwitchRow(stringResource(Res.string.common_echo_cancellation), aec, settings.echoCancellation::set, subtitle = stringResource(Res.string.settings_echo_summary))
             RowDivider()
-            SwitchRow("Automatic gain", agc, settings.autoGain::set, subtitle = "Keeps your voice at a steady level")
+            SwitchRow(stringResource(Res.string.settings_automatic_gain), agc, settings.autoGain::set, subtitle = stringResource(Res.string.settings_gain_summary))
         }
 
-        Group("Muting", 1, PmColors.Warn) {
+        if (!floating) Group(stringResource(Res.string.settings_muting), 1, PmColors.Warn) {
             MuteSettingsRows(settings)
         }
 
-        Group("Connection", 1) {
-            SwitchRow("Reconnect automatically", reconnect, settings.autoReconnect::set, subtitle = "Keep trying if the Wi-Fi drops")
+        Group(stringResource(Res.string.settings_connection), 1) {
+            SwitchRow(stringResource(Res.string.settings_reconnect), reconnect, settings.autoReconnect::set, subtitle = stringResource(Res.string.settings_reconnect_summary))
             RowDivider()
-            SwitchRow("Restore what was on", restore, settings.restoreState::set, subtitle = "Turn the mic and speaker back on as they were last time")
+            SwitchRow(stringResource(Res.string.settings_restore), restore, settings.restoreState::set, subtitle = stringResource(Res.string.settings_restore_summary))
             RowDivider()
-            NavRow("Saved computers", subtitle = if (savedHosts.isEmpty()) "None yet" else "${savedHosts.size} saved · edit or remove them from the home screen")
+            NavRow(stringResource(Res.string.settings_saved_computers), subtitle = if (savedHosts.isEmpty()) stringResource(Res.string.settings_none_yet) else stringResource(Res.string.settings_saved_computers_summary, savedHosts.size))
         }
 
-        Group("Mouse", 2, PmColors.Iris) {
-            SliderRow("Pointer speed", pointer, settings.pointerSpeed.range, settings.pointerSpeed::set, "%.1f×".format(pointer))
+        Group(stringResource(Res.string.common_mouse), 2, PmColors.Iris) {
+            SliderRow(stringResource(Res.string.settings_pointer_speed), pointer, settings.pointerSpeed.range, settings.pointerSpeed::set, "%.1f×".format(pointer))
             RowDivider()
-            SliderRow("Scroll speed", scroll, settings.scrollSpeed.range, settings.scrollSpeed::set, "%.1f×".format(scroll))
+            SliderRow(stringResource(Res.string.settings_scroll_speed), scroll, settings.scrollSpeed.range, settings.scrollSpeed::set, "%.1f×".format(scroll))
             RowDivider()
-            SwitchRow("Natural scrolling", natural, settings.naturalScroll::set, subtitle = "Content follows your fingers, like on the phone")
+            SwitchRow(stringResource(Res.string.settings_natural_scrolling), natural, settings.naturalScroll::set, subtitle = stringResource(Res.string.settings_natural_summary))
             RowDivider()
-            SwitchRow("Tap to click", tapClick, settings.tapToClick::set, subtitle = "Tap: left click · two-finger tap: right click")
+            SwitchRow(stringResource(Res.string.settings_tap_to_click), tapClick, settings.tapToClick::set, subtitle = stringResource(Res.string.settings_tap_summary))
             RowDivider()
-            SwitchRow("Vibrate on click and scroll", clickHaptics, settings.clickHaptics::set, subtitle = "Clicks, scroll steps and drags")
+            SwitchRow(stringResource(Res.string.settings_click_haptics), clickHaptics, settings.clickHaptics::set, subtitle = stringResource(Res.string.settings_click_haptics_summary))
             RowDivider()
-            SwitchRow("Scroll wheel sound", wheelSound, settings.wheelSound::set, subtitle = "A soft click per notch. Your mic may pick it up")
+            SwitchRow(stringResource(Res.string.settings_wheel_sound), wheelSound, settings.wheelSound::set, subtitle = stringResource(Res.string.settings_wheel_summary))
             RowDivider()
-            SliderRow("Air mouse sensitivity", air, settings.airSensitivity.range, settings.airSensitivity::set, "%.0f".format(air))
+            SliderRow(stringResource(Res.string.settings_air_sensitivity), air, settings.airSensitivity.range, settings.airSensitivity::set, "%.0f".format(air))
         }
 
-        Group("Keyboard", 3, PmColors.Iris) {
+        Group(stringResource(Res.string.common_keyboard), 3, PmColors.Iris) {
             SwitchRow(
-                "Live typing",
+                stringResource(Res.string.settings_live_typing),
                 liveTyping,
                 settings.liveTyping::set,
-                subtitle = if (liveTyping) "Each key goes to the computer as you type" else "The line is sent when you press Enter",
+                subtitle = if (liveTyping) stringResource(Res.string.settings_live_typing_on) else stringResource(Res.string.settings_live_typing_off),
             )
             RowDivider()
-            SwitchRow("Vibrate on PC keys", keyHaptics, settings.keyHaptics::set)
+            SwitchRow(stringResource(Res.string.settings_key_haptics), keyHaptics, settings.keyHaptics::set)
         }
 
-        Group("While streaming", 4) {
-            SwitchRow("Keep screen on", screenOn, settings.keepScreenOn::set, subtitle = "Streaming continues with the screen off")
+        Group(stringResource(Res.string.settings_streaming), 4) {
+            SwitchRow(stringResource(Res.string.settings_keep_screen_on), screenOn, settings.keepScreenOn::set, subtitle = stringResource(Res.string.settings_keep_screen_summary))
             RowDivider()
-            SwitchRow("Vibrate on actions", uiHaptics, settings.uiHaptics::set, subtitle = "Mute, switches, modes, slider ends, connected and connection lost")
+            SwitchRow(stringResource(Res.string.settings_ui_haptics), uiHaptics, settings.uiHaptics::set, subtitle = stringResource(Res.string.settings_ui_haptics_summary))
         }
 
-        Group("Help", 5) {
-            NavRow("User guide", subtitle = "Connecting, mic, speaker, mouse and keyboard", onClick = onGuide)
+        Group(stringResource(Res.string.settings_help), 5) {
+            NavRow(stringResource(Res.string.settings_user_guide), subtitle = stringResource(Res.string.settings_guide_summary), onClick = onGuide)
             RowDivider()
-            NavRow("Get the computer app", subtitle = "Send the Windows / Linux download link", onClick = { shareDownloadLink(context) })
+            NavRow(stringResource(Res.string.settings_get_computer_app), subtitle = stringResource(Res.string.settings_get_computer_summary), onClick = { shareDownloadLink(context) })
         }
 
-        Group("Updates", 6) {
+        Group(stringResource(Res.string.settings_updates), 6) {
             if (AppUpdates.selfUpdate) {
-                SwitchRow("Update automatically", autoUpdate, settings.autoUpdate::set, subtitle = "Check when the app opens and download on Wi-Fi")
+                SwitchRow(stringResource(Res.string.common_auto_update), autoUpdate, settings.autoUpdate::set, subtitle = stringResource(Res.string.settings_auto_update_summary))
                 RowDivider()
                 NavRow(
-                    "PhoneInput ${AppUpdates.currentVersion ?: "dev"}",
+                    stringResource(Res.string.settings_version, AppUpdates.currentVersion ?: stringResource(Res.string.settings_dev)),
                     subtitle = update.summary(),
                     onClick = { if (update !is UpdateState.Disabled) AppUpdates.check(context) },
                 )
             } else {
-                NavRow("PhoneInput ${BuildConfig.VERSION_NAME}", subtitle = "Updates come from Google Play")
+                NavRow(stringResource(Res.string.settings_version, BuildConfig.VERSION_NAME), subtitle = stringResource(Res.string.settings_google_play_updates))
             }
         }
 
         Text(
-            "Noise suppression runs inside PhoneInput, so it works on every phone. Echo cancellation and automatic gain use your phone's own effects, which some phones ignore.",
+            stringResource(Res.string.settings_audio_note),
             color = PmColors.TextMuted,
             fontSize = 13.sp,
             modifier = Modifier.padding(horizontal = 4.dp),
@@ -179,11 +207,19 @@ fun SettingsScreen(settings: AppSettings, onBack: () -> Unit, onGuide: () -> Uni
 
     if (nsPickerOpen) {
         ChoiceDialog(
-            title = "Noise suppression",
+            title = stringResource(Res.string.settings_noise_suppression),
             options = NoiseSuppression.entries,
             current = ns,
-            label = { it.label },
-            description = { it.description },
+            label = { option -> stringResource(when (option) {
+                NoiseSuppression.Off -> Res.string.common_ns_off
+                NoiseSuppression.Low -> Res.string.settings_ns_light
+                NoiseSuppression.High -> Res.string.settings_ns_strong
+            }) },
+            description = { option -> stringResource(when (option) {
+                NoiseSuppression.Off -> Res.string.settings_ns_off_desc
+                NoiseSuppression.Low -> Res.string.settings_ns_light_desc
+                NoiseSuppression.High -> Res.string.settings_ns_strong_desc
+            }) },
             onPick = {
                 settings.setNoiseSuppression(it)
                 nsPickerOpen = false
@@ -198,6 +234,77 @@ fun SettingsScreen(settings: AppSettings, onBack: () -> Unit, onGuide: () -> Uni
             micPickerOpen = false
         }, onDismiss = { micPickerOpen = false })
     }
+}
+
+@Composable
+private fun FloatingMicSetting(settings: AppSettings, enabled: Boolean) {
+    val context = LocalContext.current
+    val app = Uri.fromParts("package", context.packageName, null)
+    var guide by rememberSaveable { mutableStateOf(false) }
+    var background by rememberSaveable { mutableStateOf(false) }
+
+    fun enable() {
+        // 关闭常开麦，但保留原来普通模式的偏好。关闭悬浮窗也不自动开麦。
+        StreamController.setMicOn(false)
+        settings.floatingMic.set(true)
+        background = true
+    }
+
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (Settings.canDrawOverlays(context)) enable()
+        else Toast.makeText(context, R.string.float_permission, Toast.LENGTH_LONG).show()
+    }
+    SwitchRow(
+        stringResource(Res.string.float_title), enabled,
+        { if (it) guide = true else settings.floatingMic.set(false) },
+        subtitle = stringResource(Res.string.float_summary),
+    )
+    if (enabled) {
+        RowDivider()
+        NavRow(stringResource(Res.string.float_permissions), onClick = {
+            if (Settings.canDrawOverlays(context)) background = true else guide = true
+        })
+    }
+    if (guide) AlertDialog(
+        onDismissRequest = { guide = false },
+        containerColor = PmColors.Surface2,
+        title = { Text(stringResource(Res.string.float_title)) },
+        text = { Text(stringResource(Res.string.float_guide), Modifier.verticalScroll(rememberScrollState())) },
+        confirmButton = {
+            TextButton(onClick = {
+                guide = false
+                if (Settings.canDrawOverlays(context)) enable() else {
+                    try {
+                        permission.launch(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, app))
+                    } catch (_: ActivityNotFoundException) {
+                        permission.launch(Intent(Settings.ACTION_SETTINGS))
+                    }
+                }
+            }) { Text(stringResource(Res.string.float_enable)) }
+        },
+        dismissButton = { TextButton(onClick = { guide = false }) { Text(stringResource(Res.string.common_cancel)) } },
+    )
+    if (background) AlertDialog(
+        onDismissRequest = { background = false },
+        containerColor = PmColors.Surface2,
+        title = { Text(stringResource(Res.string.float_permissions)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(stringResource(Res.string.float_background))
+                TextButton(onClick = {
+                    try {
+                        context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                    } catch (_: ActivityNotFoundException) {
+                        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app))
+                    }
+                }) { Text(stringResource(Res.string.float_battery)) }
+                TextButton(onClick = { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app)) }) {
+                    Text(stringResource(Res.string.float_app_info))
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { background = false }) { Text(stringResource(Res.string.settings_done)) } },
+    )
 }
 
 @Composable
@@ -228,8 +335,26 @@ private fun Group(title: String, index: Int, tint: androidx.compose.ui.graphics.
 }
 
 @Composable
+internal fun MicSource.localizedLabel(): String = stringResource(when (this) {
+    MicSource.Default -> Res.string.settings_mic_default
+    MicSource.Voice -> Res.string.settings_mic_voice
+    MicSource.Camcorder -> Res.string.settings_mic_camcorder
+    MicSource.Unprocessed -> Res.string.settings_mic_raw
+})
+
+@Composable
 fun MicSourceDialog(current: MicSource, onPick: (MicSource) -> Unit, onDismiss: () -> Unit) {
-    ChoiceDialog("Microphone", MicSource.entries, current, { it.label }, { it.description }, onPick, onDismiss)
+    ChoiceDialog(
+        stringResource(Res.string.common_microphone), MicSource.entries, current,
+        { it.localizedLabel() },
+        { option -> stringResource(when (option) {
+            MicSource.Default -> Res.string.settings_mic_default_desc
+            MicSource.Voice -> Res.string.settings_mic_voice_desc
+            MicSource.Camcorder -> Res.string.settings_mic_camcorder_desc
+            MicSource.Unprocessed -> Res.string.settings_mic_raw_desc
+        }) },
+        onPick, onDismiss,
+    )
 }
 
 @Composable
@@ -237,8 +362,8 @@ fun <T> ChoiceDialog(
     title: String,
     options: List<T>,
     current: T,
-    label: (T) -> String,
-    description: (T) -> String,
+    label: @Composable (T) -> String,
+    description: @Composable (T) -> String,
     onPick: (T) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -273,7 +398,7 @@ fun <T> ChoiceDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Done", color = PmColors.Accent, fontWeight = FontWeight.Bold) }
+            TextButton(onClick = onDismiss) { Text(stringResource(Res.string.settings_done), color = PmColors.Accent, fontWeight = FontWeight.Bold) }
         },
     )
 }

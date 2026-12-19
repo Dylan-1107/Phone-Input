@@ -1,5 +1,6 @@
 package app.phoneinput.android.stream
 
+import app.phoneinput.R
 import app.phoneinput.protocol.InputAccess
 
 import android.annotation.SuppressLint
@@ -9,6 +10,7 @@ import android.media.AudioRecord
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.AudioEffect
 import android.media.audiofx.AutomaticGainControl
+import android.os.Build
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
@@ -27,6 +29,7 @@ import app.phoneinput.protocol.PhoneInputProtocol
 import io.github.jaredmdobson.concentus.OpusApplication
 import io.github.jaredmdobson.concentus.OpusEncoder
 import java.io.IOException
+import java.util.concurrent.locks.LockSupport
 import kotlin.concurrent.thread
 import kotlin.random.Random
 
@@ -115,8 +118,46 @@ class StreamEngine(
     @Volatile private var activeOnHost = true
 
     private val sessionId = Random.nextInt()
+    @Volatile private var controllerId = settings.clientId
     private val suppressor = SpectralNoiseSuppressor(PhoneInputProtocol.FRAME_SAMPLES)
     private var captureThread: Thread? = null
+    // 在按压锁内复查会话，防止断线、切到待机与按下并发时遗漏松键。
+    private val hold = MicHold { down ->
+        (!down || (running && acked && activeOnHost && !hostEnded)) && InputChannel.dictation(down)
+    }
+    internal val recording = hold.recording
+    internal val pageHeld get() = hold.current?.owner == MicOwner.Page
+    @Volatile private var expanded = false
+
+    internal fun expandMic(on: Boolean) {
+        expanded = on
+        LockSupport.unpark(captureThread)
+    }
+
+    internal fun pressMic(owner: MicOwner): Boolean {
+        if (owner == MicOwner.Floating && !settings.floatingMic.value) return false
+        if (!hold.begin(owner)) return false
+        LockSupport.unpark(captureThread)
+        return true
+    }
+
+    internal fun releaseMic(owner: MicOwner) {
+        hold.end(owner)
+        if (owner == MicOwner.Floating) expandMic(false)
+    }
+
+    private fun cancelMic() {
+        hold.cancel()
+        expandMic(false)
+    }
+
+    private fun StreamUiState.holdOnly() = pageActive || settings.floatingMic.value
+
+    /** 等待、打开录音器、读取期间都可能换页或松手，不能把旧模式的帧交给新模式。 */
+    private fun sameMic(press: MicHold.Press?, holdOnly: Boolean, micOn: Boolean): Boolean {
+        val now = StreamController.state.value
+        return press === hold.current && holdOnly == now.holdOnly() && (holdOnly || micOn == now.micOn)
+    }
 
     fun start() {
         running = true
@@ -129,6 +170,7 @@ class StreamEngine(
     /** Stops streaming and waits briefly for the capture thread to say Bye. */
     fun stop() {
         running = false
+        cancelMic()
         captureThread?.join(1_000)
     }
 
@@ -140,6 +182,21 @@ class StreamEngine(
         var link: Link? = null
         var lastLinkAttempt = 0L
         var endedByUser = true
+        var recordingPress: MicHold.Press? = null
+        var config: AudioConfig? = null
+
+        fun closeMic() {
+            val r = record ?: return
+            StreamController.micCapturing = false
+            val owner = recordingPress
+            if (owner == null) runCatching { r.stop() } else hold.closed(owner)
+            effects.forEach { runCatching { it.release() } }
+            effects = emptyList()
+            r.release()
+            record = null
+            recordingPress = null
+            config = null
+        }
 
         try {
             Log.i(TAG, "Streaming to ${host.name} at ${host.key} over ${host.transport.label} as \"$deviceName\" (session $sessionId)")
@@ -149,8 +206,8 @@ class StreamEngine(
             var encoder: OpusEncoder? = null
             val encoded = ByteArray(MAX_OPUS_BYTES)
             val history = LevelHistory(48)
-            var config: AudioConfig? = null
             var seq = 0
+            var lastAudio = 0L
             var lastHello = 0L
             var lastPing = 0L
             var speakerSent: Boolean? = null
@@ -158,47 +215,68 @@ class StreamEngine(
             var lostSince = 0L
 
             var lastInputAsk = 0L
+            var lastMicCheck = 0L
             val speech = SpeechDetector()
             val silence = SilenceTimer()
             var paceAt = 0L
             while (running) {
                 val top = StreamController.state.value
-                val micOn = top.micOn
-                // Muted, the mic is only kept open to hear talking for the reminder; otherwise it's released to save battery.
-                val listen = micOn && (!top.muted || settings.mutedTalkAlert.value)
-                val wanted = AudioConfig(
-                    settings.micSource.value,
-                    settings.echoCancellation.value,
-                    settings.autoGain.value,
-                )
+                val holdOnly = top.holdOnly()
+                val press = if (holdOnly) hold.current else null
+                val micOn = if (holdOnly) press != null else top.micOn
+                val listen = shouldCapture(holdOnly, press != null, top.micOn, top.muted, settings.mutedTalkAlert.value)
+                if (record != null && (!listen || recordingPress !== press)) closeMic()
                 if (!listen) {
-                    // No microphone (speaker / mouse / keyboard only, or muted): release it, keep the 10 ms pace.
-                    if (record != null) {
-                        Log.i(TAG, if (micOn) "Microphone released while muted" else "Microphone off")
-                        effects.forEach { runCatching { it.release() } }
-                        effects = emptyList()
-                        record.let { runCatching { it.stop() }; it.release() }
-                        record = null
-                        config = null
-                    }
+                    // 贴边时仅维护连接。展开时用零帧预热电脑缓冲，按下可随时唤醒。
                     val t = SystemClock.elapsedRealtime()
-                    if (paceAt < t - 100) paceAt = t // first frame, or fell behind: start the clock again
-                    paceAt += PhoneInputProtocol.FRAME_MS
-                    if (paceAt > t) Thread.sleep(paceAt - t)
-                } else if (record == null || wanted != config) {
-                    effects.forEach { runCatching { it.release() } }
-                    record?.let { runCatching { it.stop() }; it.release() }
-                    Log.i(TAG, "Opening microphone: $wanted")
-                    record = openRecord(wanted.source)
-                    effects = attachEffects(record.audioSessionId, wanted)
-                    config = wanted
-                    suppressor.reset()
+                    val idle = holdOnly && !expanded
+                    if (idle || paceAt < t - 100) paceAt = t
+                    paceAt += if (idle) 100 else PhoneInputProtocol.FRAME_MS
+                    if (paceAt > t) LockSupport.parkNanos((paceAt - t) * 1_000_000)
+                    if (!running || !sameMic(press, holdOnly, micOn)) continue
+                    if (idle) paceAt = 0L
+                } else {
+                    val wanted = AudioConfig(settings.micSource.value, settings.echoCancellation.value, settings.autoGain.value)
+                    if (record == null || (press == null && wanted != config)) {
+                        closeMic()
+                        val r = openRecord(wanted.source)
+                        record = r
+                        if (!running || !sameMic(press, holdOnly, micOn)) {
+                            closeMic()
+                            continue
+                        }
+                        r.startRecording()
+                        if (r.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                            throw IOException(context.getString(R.string.mic_open_failed, wanted.source.label.lowercase()))
+                        }
+                        if (press != null && !hold.attach(press) { runCatching { r.stop() } }) {
+                            closeMic()
+                            continue
+                        }
+                        recordingPress = press
+                        effects = attachEffects(r.audioSessionId, wanted)
+                        config = wanted
+                        suppressor.reset()
+                        paceAt = 0L
+                    }
                 }
 
-                val n = if (record != null) record.read(frame, 0, frame.size, AudioRecord.READ_BLOCKING) else frame.size
-                if (n < 0) throw IOException("Microphone read failed ($n)")
+                val n = record?.read(frame, 0, frame.size, AudioRecord.READ_BLOCKING) ?: frame.size
+                // 松手会从触摸线程直接 stop，唤醒阻塞读。丢弃该次读取，不当作连接故障。
+                if (!sameMic(press, holdOnly, micOn)) {
+                    closeMic()
+                    continue
+                }
+                if (n < 0) throw IOException(context.getString(R.string.mic_read, n))
                 if (n == 0) continue
                 val now = SystemClock.elapsedRealtime()
+                if (press != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && now - lastMicCheck >= 250L) {
+                    lastMicCheck = now
+                    if (record?.activeRecordingConfiguration?.isClientSilenced == true) {
+                        closeMic()
+                        continue
+                    }
+                }
                 if (record != null) FakeMic.overwrite(context, frame, n, now)
                 if (record != null && n == frame.size) suppressor.process(frame, settings.noiseSuppression.value)
 
@@ -207,11 +285,12 @@ class StreamEngine(
                 StreamController.micCapturing = record != null
                 if (record != null) StreamController.levelTap?.invoke(heardDb)
                 val st = StreamController.state.value
-                val muted = st.muted || !micOn
+                val muted = !micOn || (!holdOnly && st.muted)
                 val db = if (muted) AudioLevels.FLOOR_DB else heardDb
                 history.push(AudioLevels.toMeter(db))
-                if (muted) frame.fill(0, 0, n)
-                if (st.muted && record != null && settings.mutedTalkAlert.value) {
+                val sendAudio = micOn || (holdOnly && expanded)
+                if (muted && sendAudio) frame.fill(0, 0, n)
+                if (!holdOnly && st.muted && record != null && settings.mutedTalkAlert.value) {
                     if (speech.push(heardDb, settings.speechThresholdDb.value) && now - st.mutedTalkAtMs >= 250) {
                         val fresh = st.mutedTalkAtMs == 0L || now - st.mutedTalkAtMs > MUTED_TALK_SHOW_MS
                         StreamController.update {
@@ -225,14 +304,14 @@ class StreamEngine(
                 } else {
                     speech.reset()
                 }
-                if (st.muted && st.mutedAtMs > 0L && settings.autoUnmute.value &&
+                if (!holdOnly && st.muted && st.mutedAtMs > 0L && settings.autoUnmute.value &&
                     now - st.mutedAtMs >= (settings.autoUnmuteSeconds.value * 1000).toLong()
                 ) {
                     Log.i(TAG, "Unmuted automatically after ${settings.autoUnmuteSeconds.value.toInt()} s")
                     StreamController.setMuted(false)
                 }
                 var quietSince = 0L
-                if (!st.muted && record != null && settings.autoMute.value) {
+                if (!holdOnly && !st.muted && record != null && settings.autoMute.value) {
                     quietSince = silence.push(heardDb, settings.speechThresholdDb.value, now)
                     if (now - quietSince >= (settings.autoMuteSeconds.value * 1000).toLong()) {
                         Log.i(TAG, "Muted automatically after ${settings.autoMuteSeconds.value.toInt()} s of quiet (below ${settings.speechThresholdDb.value.toInt()} dBFS)")
@@ -261,26 +340,39 @@ class StreamEngine(
                 }
 
                 val l = link
-                if (acked && now - lastPongMs > PhoneInputProtocol.SESSION_TIMEOUT_MS) acked = false
+                val pongTimeout = if (host.remoteOffice) 8_000L else PhoneInputProtocol.SESSION_TIMEOUT_MS
+                if (acked && now - lastPongMs > pongTimeout) acked = false
                 if (l != null && !acked && now - lastHello >= 500) {
                     if (now - lastHello > 2_000) Log.d(TAG, "Sending Hello via $l")
-                    l.send(Packet.Hello(sessionId, PhoneInputProtocol.SAMPLE_RATE, PhoneInputProtocol.CHANNELS, deviceName, codecs))
+                    l.send(Packet.Hello(sessionId, PhoneInputProtocol.SAMPLE_RATE, PhoneInputProtocol.CHANNELS, deviceName, codecs, viewerTrust = true))
                     lastHello = now
                 }
-                if (l != null && acked) InputChannel.attach(l, sessionId) else InputChannel.detach()
+                if (l != null && acked) {
+                    InputChannel.attach(l, sessionId)
+                } else {
+                    InputChannel.detach()
+                    // 这一帧内也可能刚收到授权并按下；断开输入通道后再取最新状态。
+                    if (StreamController.state.value.inputAccess != null || hold.current != null) {
+                        cancelMic()
+                        StreamController.update { it.copy(inputAccess = null, inputAskedAtMs = 0L) }
+                    }
+                }
                 if (l != null && acked) ScreenChannel.attach(l, sessionId) else ScreenChannel.detach()
                 // Mouse and keyboard: ask while a control screen is open and the computer hasn't answered for good.
                 if (l != null && acked) {
                     val st = StreamController.state.value
                     val settled = st.inputAccess == InputAccess.Allowed || st.inputAccess == InputAccess.Denied
-                    if (InputChannel.askNow || (InputChannel.isWanted && !settled && now - lastInputAsk >= 1_000)) {
+                    val checkControl = (InputChannel.isWanted && !settled) || press != null
+                    if (InputChannel.askNow || (checkControl && now - lastInputAsk >= 1_000)) {
                         InputChannel.asked()
                         lastInputAsk = now
-                        l.send(Packet.InputRequest(sessionId, settings.clientId))
+                        l.send(Packet.InputRequest(sessionId, controllerId))
                         if (st.inputAskedAtMs == 0L) StreamController.update { it.copy(inputAskedAtMs = now) }
                     }
                 }
-                if (l != null && acked && micOn) {
+                if (l != null && acked && sendAudio && sameMic(press, holdOnly, micOn)) {
+                    if (holdOnly && lastAudio != 0L) seq += skippedFrames(now - lastAudio)
+                    lastAudio = now
                     if (codec == Codec.Opus) {
                         val enc = encoder ?: newEncoder().also { encoder = it }
                         if (resetEncoder) {
@@ -312,12 +404,12 @@ class StreamEngine(
                 }
 
                 if (rejected) {
-                    error = "${host.name} can't take more devices right now."
+                    error = context.getString(R.string.busy, host.name)
                     endedByUser = false
                     break
                 }
                 if (hostEnded) {
-                    error = "${host.name} ended the session."
+                    error = context.getString(R.string.session_ended, host.name)
                     endedByUser = false
                     break
                 }
@@ -336,20 +428,20 @@ class StreamEngine(
                     // answered is reported quickly instead of showing "Connecting…" forever.
                     val giveUpAfter = when {
                         !everAcked && host.transport == Transport.Bluetooth -> BLUETOOTH_CONNECT_TIMEOUT_MS
+                        !everAcked && host.remoteOffice -> 15_000L
                         !everAcked -> FIRST_CONNECT_TIMEOUT_MS
                         settings.autoReconnect.value -> Long.MAX_VALUE
+                        host.remoteOffice -> 10_000L
                         else -> 5_000L
                     }
                     if (now - lostSince > giveUpAfter) {
                         error = when {
-                            everAcked -> "Lost connection to ${host.name}."
-                            host.transport == Transport.Bluetooth -> "Couldn't reach ${host.name} over Bluetooth" +
-                                (linkError?.let { " ($it)" } ?: "") + ". Make sure it's paired with this phone, its Bluetooth is on, " +
-                                "and PhoneInput is open on it."
-                            host.usb -> "Couldn't reach the computer over USB. Connect the cable, turn on USB debugging " +
-                                "(Developer options), allow this computer, and keep PhoneInput open on it."
-                            else -> "${host.name} (${host.address}) didn't answer. Make sure PhoneInput is open on the computer " +
-                                "and allowed through its firewall (UDP ${host.port})."
+                            everAcked -> context.getString(R.string.lost, host.name)
+                            host.transport == Transport.Bluetooth -> linkError?.let {
+                                context.getString(R.string.bt_connect_detail, host.name, it)
+                            } ?: context.getString(R.string.bt_connect, host.name)
+                            host.usb -> context.getString(R.string.usb_connect)
+                            else -> context.getString(R.string.wifi_connect, host.name, host.address, host.port)
                         }
                         endedByUser = false
                         break
@@ -369,14 +461,16 @@ class StreamEngine(
             }
         } catch (e: SecurityException) {
             Log.e(TAG, "Microphone permission missing", e)
-            error = "PhoneInput needs microphone permission."
+            error = context.getString(R.string.mic_permission)
             endedByUser = false
         } catch (e: Exception) {
             Log.e(TAG, "Streaming failed", e)
-            error = e.message ?: "Streaming stopped unexpectedly."
+            error = e.message ?: context.getString(R.string.stream_stopped)
             endedByUser = false
         } finally {
-            StreamController.micCapturing = false
+            running = false
+            cancelMic()
+            closeMic()
             InputChannel.detach()
             ScreenChannel.detach()
             StreamController.update { it.copy(screenAsk = null, screenShared = false, screenPaused = false) }
@@ -387,12 +481,6 @@ class StreamEngine(
                 if (acked) it.send(Packet.Bye(sessionId))
                 runCatching { it.close() }
             }
-            effects.forEach { runCatching { it.release() } }
-            record?.let {
-                runCatching { it.stop() }
-                it.release()
-            }
-            running = false
             Log.i(TAG, "Streaming stopped" + (error?.let { ": $it" } ?: " by user"))
             if (!endedByUser) onFinished(error)
         }
@@ -403,6 +491,8 @@ class StreamEngine(
         opening = true
         thread(name = "pm-link-open", isDaemon = true) {
             try {
+                // 开链线程准备签名身份，录音线程不等待密钥库。
+                controllerId = PhoneIdentity.id ?: settings.clientId
                 val l = when (host.transport) {
                     Transport.WiFi -> UdpLink(host.address, host.port)
                     Transport.Usb -> TcpLink(host.address, host.port)
@@ -438,6 +528,7 @@ class StreamEngine(
                     if (p.accepted) {
                         if (!acked) resetEncoder = true // the computer may have started a fresh decoder
                         codec = p.codec
+                        StreamController.update { it.copy(viewerTrust = p.viewerTrust) }
                         lastPongMs = SystemClock.elapsedRealtime()
                         acked = true
                         everAcked = true
@@ -449,10 +540,12 @@ class StreamEngine(
                     val now = SystemClock.elapsedRealtime()
                     lastPongMs = now
                     rttMs = (now - p.timestampMs).toInt()
+                    InputChannel.onPong(link, sessionId)
                 }
                 is Packet.State -> if (p.sessionId == sessionId && p.active != activeOnHost) {
                     Log.i(TAG, if (p.active) "Computer is now using this device" else "On standby: computer is using another device")
                     activeOnHost = p.active
+                    if (!p.active) cancelMic()
                 }
                 is Packet.SpeakerAudio -> if (p.sessionId == sessionId) speakerPlayer?.onPacket(p.seq, p.data)
                 is Packet.SpeakerState -> if (p.sessionId == sessionId) {
@@ -460,24 +553,28 @@ class StreamEngine(
                     if (failed) Log.w(TAG, "Computer audio unavailable: ${p.message}")
                     StreamController.update {
                         when {
-                            failed -> it.copy(speaker = false, speakerOn = false, speakerMessage = "Computer audio: ${p.message}.")
+                            failed -> it.copy(speaker = false, speakerOn = false, speakerMessage = context.getString(R.string.audio_error, p.message))
                             it.speaker -> it.copy(speakerOn = p.on)
                             else -> it.copy(speakerOn = false)
                         }
                     }
                 }
-                is Packet.InputState -> if (p.sessionId == sessionId) {
+                is Packet.QuickReply -> QuickChannel.receive(link, p)
+                is Packet.InputState -> if (p.sessionId == sessionId && acked && running) {
+                    QuickChannel.control(link, p)
                     val st = StreamController.state.value
                     if (st.inputAccess != p.access || st.inputMessage != p.message) {
                         Log.i(TAG, "Mouse and keyboard: ${p.access}${if (p.message.isNotEmpty()) " (${p.message})" else ""}")
                         StreamController.update { it.copy(inputAccess = p.access, inputMessage = p.message) }
                     }
+                    if (p.access != InputAccess.Allowed) cancelMic()
                 }
                 is Packet.ScreenAsk -> if (p.sessionId == sessionId) onScreenAskPacket(p)
                 is Packet.ScreenState -> if (p.sessionId == sessionId) onScreenStatePacket(p)
                 is Packet.Bye -> if (p.sessionId == sessionId) {
                     Log.i(TAG, "Computer ended the session")
                     hostEnded = true
+                    cancelMic()
                 }
                 else -> Unit
             }
@@ -508,9 +605,8 @@ class StreamEngine(
         )
         if (record.state != AudioRecord.STATE_INITIALIZED) {
             record.release()
-            throw IOException("Couldn't open the ${source.label.lowercase()}.")
+            throw IOException(context.getString(R.string.mic_open_failed, source.label.lowercase()))
         }
-        record.startRecording()
         return record
     }
 
@@ -520,7 +616,7 @@ class StreamEngine(
     }
 
     private companion object {
-        const val TAG = "PhoneInput"
+        const val TAG = "FreeControl"
         const val FIRST_CONNECT_TIMEOUT_MS = 8_000L
         const val MAX_OPUS_BYTES = 1_000
 
